@@ -3147,7 +3147,7 @@ function frame(tms) {
   drawHUD(); if (UI.tcUpdate && tc) UI.tcUpdate();
   // dynamic resolution: few, big, rare steps (each one reallocates targets and would flicker)
   drsT += dt; drsGood = ft < 17.5 ? drsGood + dt : 0;
-  if (gfx.dyn && G.status !== 'LOADING' && drsT > 3.5) {
+  if (gfx.dyn && G.status === 'PLAYING' && sim && sim.flightT > 15 && drsT > 6) { // not during the first seconds (streaming spikes) -> no resolution jumps at flight start
     let ns = R.scale; if (ft > 27) ns = Math.max(0.33, R.scale - 0.12); else if (drsGood > 14 && R.scale < gfx.res) { ns = Math.min(gfx.res, R.scale + 0.1); drsGood = 0; }
     if (Math.abs(ns - R.scale) > 0.01) { R.scale = ns; setupTargets(); drsT = 0; ft = 20; }
   }
