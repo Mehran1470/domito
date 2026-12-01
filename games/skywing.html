@@ -11,7 +11,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 #hud{pointer-events:none}
 #ui{position:absolute;inset:0;pointer-events:none}
 #ui>*{pointer-events:auto}
-#dbg{position:absolute;left:6px;bottom:2px;margin:0;font:10px monospace;color:#7cff9b;pointer-events:none;direction:ltr;text-shadow:0 0 3px #000;white-space:pre}
+#dbg{position:absolute;left:6px;top:6px;margin:0;padding:4px 6px;font:11px/1.35 monospace;color:#7cff9b;background:rgba(0,0,0,.55);border-radius:6px;pointer-events:none;direction:ltr;text-align:left;white-space:pre;z-index:70;display:none}
 .glass{background:linear-gradient(180deg,rgba(10,22,40,.88),rgba(5,12,24,.92));border:1px solid rgba(80,190,255,.28);border-radius:14px;backdrop-filter:blur(6px);box-shadow:0 8px 40px rgba(0,0,0,.5)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:8px 16px;border-radius:10px;border:1px solid rgba(100,200,255,.4);background:rgba(20,50,80,.7);color:#d8f0ff;font:700 14px Tahoma,system-ui;cursor:pointer}
 .btn:active{background:rgba(40,120,190,.8)}
@@ -2482,7 +2482,6 @@ function makeMinimap() {
 function proj(p) { const m = R.vp, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return { x: (x / w * 0.5 + 0.5) * hudW, y: (1 - (y / w * 0.5 + 0.5)) * hudH, w }; }
 function drawHUD() {
   const c = hx; c.setTransform(hudDpr, 0, 0, hudDpr, 0, 0); c.clearRect(0, 0, hudW, hudH);
-  if (prefs.showFps) { c.font = '11px monospace'; c.fillStyle = '#7cff9b'; c.textAlign = 'left'; c.fillText(Math.round(FPS.fps) + ' FPS · ' + R.stats.draws + ' draws · ' + W.loaded + '/' + W.total + ' chunks · ' + R.w + 'x' + R.h, 8, hudH - 6); }
   if (G.status !== 'PLAYING' && G.status !== 'PAUSED') return;
   const t = TEL, s = sim, S = Math.min(hudW, hudH * 1.6) / 900, cx = hudW / 2, cy = hudH / 2;
   const warn = t.pullUp || t.stall, col = warn ? '#fb7185' : '#34d399', dim = warn ? 'rgba(251,113,133,.5)' : 'rgba(52,211,153,.45)';
@@ -2537,7 +2536,29 @@ function drawHUD() {
 }
 function wrapText(c, text, x, y, mw, lh) { const words = text.split(' '); let line = '', yy = y; for (const w of words) { const t = line ? line + ' ' + w : w; if (c.measureText(t).width > mw && line) { c.fillText(line, x, yy); line = w; yy += lh; } else line = t; } c.fillText(line, x, yy); }
 const fmtTime = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-const FPS = { fps: 60, acc: 0, n: 0, avg: 16 };
+const FPS = { fps: 60, acc: 0, n: 0, avg: 16 }, SYS = { gpu: '?', bat: null };
+let cpuMs = 0;
+(function () {
+  try { const e = gl.getExtension('WEBGL_debug_renderer_info'); SYS.gpu = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch (_) {}
+  try { if (navigator.getBattery) navigator.getBattery().then(b => { SYS.bat = b; }); } catch (_) {}
+})();
+function updateDbg() {
+  const d = document.getElementById('dbg'); if (!d) return;
+  if (!prefs.showFps) { d.style.display = 'none'; return; }
+  d.style.display = 'block';
+  const m = performance && performance.memory, b = SYS.bat;
+  const lines = [
+    Math.round(FPS.fps) + ' FPS  (' + ft.toFixed(1) + ' ms/frame)',
+    'CPU/JS: ' + cpuMs.toFixed(1) + ' ms' + (cpuMs > ft * 0.6 ? '  <- CPU-bound' : '  (rest = GPU)'),
+    'render: ' + R.w + 'x' + R.h + '  scale ' + R.scale.toFixed(2) + '  dpr ' + (window.devicePixelRatio || 1),
+    'preset: ' + prefs.preset + '  msaa ' + (R.msaa || 0) + '  bloom ' + (gfx.bloom ? 1 : 0) + '  shadow ' + (gfx.shadows ? 1 : 0),
+    'draws: ' + R.stats.draws + '  chunks: ' + W.loaded + '/' + W.total,
+    'GPU: ' + String(SYS.gpu).slice(0, 44),
+    'cores: ' + (navigator.hardwareConcurrency || '?') + '  RAM: ' + (navigator.deviceMemory ? '~' + navigator.deviceMemory + 'GB' : '?') + (m ? '  heap: ' + Math.round(m.usedJSHeapSize / 1048576) + 'MB' : ''),
+    b ? 'battery: ' + Math.round(b.level * 100) + '%' + (b.charging ? ' (charging)' : '') : 'battery: n/a'
+  ];
+  d.textContent = lines.join('\n');
+}
 
 /* =====================================================================
    08b_combat: engine heat / water ingestion / fuel / flameout,
@@ -2960,10 +2981,11 @@ function openG() {
    <div class="row"><label>آب</label>${seg('water', [['0', 'ساده'], ['1', 'خوب'], ['2', 'عالی']], gfx.water)}</div>
    <div class="row"><label>درخت</label><input type="range" min="0" max="1" step="0.1" value="${gfx.trees}" data-r="trees"></div>
    <div class="row"><label>ابر</label><input type="range" min="0" max="1" step="0.1" value="${gfx.clouds}" data-r="clouds"></div>
-   <div class="row"><label>رزولوشن پویا</label>${seg('dyn', [['1', 'روشن'], ['0', 'خاموش']], gfx.dyn ? 1 : 0)}</div></div>`);
+   <div class="row"><label>رزولوشن پویا</label>${seg('dyn', [['1', 'روشن'], ['0', 'خاموش']], gfx.dyn ? 1 : 0)}</div>
+   <div class="row"><label>FPS و وضعیت گوشی</label>${seg('fps', [['0', 'خاموش'], ['1', 'روشن']], prefs.showFps ? 1 : 0)}</div></div>`);
   ui.appendChild(gpanel); gpanel.querySelector('#x').onclick = closeG;
   gpanel.querySelectorAll('[data-r]').forEach(r => r.oninput = () => { gfx[r.dataset.r] = +r.value; if (r.dataset.r === 'res') { R.scale = gfx.res; setupTargets(); } if (r.dataset.r === 'trees') refreshTrees(); markCustom(); });
-  bindSeg(gpanel, (k, v) => { if (k === 'preset') { applyPreset(v); closeG(); openG(); return; } if (k === 'msaa') { gfx.msaa = +v; setupTargets(); } else if (k === 'bloom') { gfx.bloom = v === '1'; setupTargets(); } else if (k === 'shadows') gfx.shadows = v === '1'; else if (k === 'dyn') gfx.dyn = v === '1'; else if (k === 'water') gfx.water = +v; markCustom(); });
+  bindSeg(gpanel, (k, v) => { if (k === 'preset') { applyPreset(v); closeG(); openG(); return; } if (k === 'msaa') { gfx.msaa = +v; setupTargets(); } else if (k === 'bloom') { gfx.bloom = v === '1'; setupTargets(); } else if (k === 'shadows') gfx.shadows = v === '1'; else if (k === 'dyn') gfx.dyn = v === '1'; else if (k === 'water') gfx.water = +v; else if (k === 'fps') { prefs.showFps = v === '1'; savePrefs(); updateDbg(); return; } markCustom(); });
 }
 function markCustom() { prefs.preset = 'custom'; prefs.gfx = Object.assign({}, gfx); savePrefs(); }
 function applyPreset(n) { const p = GFX_PRESETS[n]; if (!p) return; prefs.preset = n; Object.assign(gfx, p, { preset: n }); R.scale = gfx.res; setupTargets(); refreshTrees(); prefs.gfx = {}; savePrefs(); }
@@ -3084,8 +3106,9 @@ function autoPreset() { const mobile = /Android|iPhone|iPad|Mobile/i.test(naviga
 
 function frame(tms) {
   requestAnimationFrame(frame);
+  const _t0 = performance.now();
   const dt = Math.min(0.05, Math.max(0.001, (tms - last) / 1000)); last = tms; R.time += dt;
-  FPS.acc += dt; FPS.n++; ft = lerp(ft, dt * 1000, 0.05); if (FPS.acc > 0.5) { FPS.fps = FPS.n / FPS.acc; FPS.acc = 0; FPS.n = 0; }
+  FPS.acc += dt; FPS.n++; ft = lerp(ft, dt * 1000, 0.05); if (FPS.acc > 0.5) { FPS.fps = FPS.n / FPS.acc; FPS.acc = 0; FPS.n = 0; updateDbg(); }
   const playing = G.status === 'PLAYING', paused = G.status === 'PAUSED' || G.status === 'BRIEF' || G.status === 'MENU' || G.status === 'LOADING';
   if (playing) { const sub = 2, h = dt / sub; for (let i = 0; i < sub; i++) stepSim(h); } else { IN.pressed = IN.pressed.esc ? { esc: 1 } : {}; if (IN.pressed.esc) { UI.pause(); IN.pressed = {}; } }
   const s = sim; let cam;
@@ -3107,6 +3130,7 @@ function frame(tms) {
     if (Math.abs(ns - R.scale) > 0.01) { R.scale = ns; setupTargets(); drsT = 0; ft = 20; }
   }
   if (!playing && G.status !== 'MENU') GameAudio.silence && 0;
+  cpuMs = lerp(cpuMs, performance.now() - _t0, 0.05);
 }
 
 (async function boot() {
@@ -3126,7 +3150,7 @@ function frame(tms) {
     UI.loadDone(); UI.showMenu(); requestAnimationFrame(t => { last = t; frame(t); });
     if (location.hash === '#dbg') window.__T = { sim: () => sim, CB, MP, G, TEL: () => TEL, IN };
     window.__done = true;
-  } catch (e) { window.__err = e.message + '\n' + e.stack; console.error(e.message, e.stack); const d = document.getElementById('dbg'); if (d) d.textContent = 'ERROR: ' + e.message; UI.loading('خطا: ' + e.message, 0); }
+  } catch (e) { window.__err = e.message + '\n' + e.stack; console.error(e.message, e.stack); const d = document.getElementById('dbg'); if (d) { d.style.display = 'block'; d.textContent = 'ERROR: ' + e.message; } UI.loading('خطا: ' + e.message, 0); }
 })();
 
 })();</script><script type="module">
