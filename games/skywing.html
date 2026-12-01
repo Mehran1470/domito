@@ -36,6 +36,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 .seg{display:flex;gap:4px;flex-wrap:wrap}.seg .btn{min-height:32px;padding:4px 10px;font-size:12px}
 .panel *,.gpanel,.gpanel *,.menu .card,.menu .card *{touch-action:pan-y}
 .gpanel{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}.panel{overscroll-behavior:contain}
+body.ultra .glass{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 input[type=range]{width:150px;accent-color:#22d3ee;touch-action:pan-x!important}
 .bar{height:6px;background:#10202f;border-radius:4px;overflow:hidden;margin:3px 0 6px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#22d3ee,#34d399)}
 .center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5)}
@@ -2543,6 +2544,7 @@ let cpuMs = 0;
   try { if (navigator.getBattery) navigator.getBattery().then(b => { SYS.bat = b; }); } catch (_) {}
 })();
 function updateDbg() {
+  document.body.classList.toggle('ultra', prefs.preset === 'ultra'); // panel blur only on Ultra graphics
   const d = document.getElementById('dbg'); if (!d) return;
   if (!prefs.showFps) { d.style.display = 'none'; return; }
   d.style.display = 'block';
