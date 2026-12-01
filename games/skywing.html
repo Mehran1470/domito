@@ -34,7 +34,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:7px 0;font-size:13px}
 .row label{color:#bfe0f5}
 .seg{display:flex;gap:4px;flex-wrap:wrap}.seg .btn{min-height:32px;padding:4px 10px;font-size:12px}
-input[type=range]{width:150px;accent-color:#22d3ee;touch-action:pan-x}
+.panel *,.gpanel,.gpanel *,.menu .card,.menu .card *{touch-action:pan-y}
+.gpanel{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}.panel{overscroll-behavior:contain}
+input[type=range]{width:150px;accent-color:#22d3ee;touch-action:pan-x!important}
 .bar{height:6px;background:#10202f;border-radius:4px;overflow:hidden;margin:3px 0 6px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#22d3ee,#34d399)}
 .center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5)}
 .modal{padding:18px 22px;min-width:260px;max-width:86vw;text-align:center}
@@ -255,8 +257,9 @@ const WEATHER_LABELS = { clear: 'آسمان صاف', rain: 'باران استو�
 const GFX_PRESETS = {
   ultra:  { res: 1.0,  dyn: true,  msaa: 4, bloom: true,  shadows: true,  clouds: 1.0, trees: 1.0, draw: 1.0, water: 2 },
   high:   { res: 0.9,  dyn: true,  msaa: 4, bloom: true,  shadows: true,  clouds: 0.8, trees: 0.8, draw: 1.0, water: 2 },
-  medium: { res: 0.75, dyn: true,  msaa: 0, bloom: true,  shadows: true,  clouds: 0.5, trees: 0.5, draw: 0.8, water: 1 },
-  low:    { res: 0.6,  dyn: false, msaa: 0, bloom: false, shadows: false, clouds: 0.25, trees: 0.25, draw: 0.6, water: 0 },
+  medium: { res: 0.62, dyn: true,  msaa: 0, bloom: false, shadows: false, clouds: 0.3, trees: 0.3, draw: 0.65, water: 0 },
+  low:    { res: 0.5,  dyn: true,  msaa: 0, bloom: false, shadows: false, clouds: 0.1, trees: 0.1, draw: 0.5, water: 0 },
+  potato: { res: 0.38, dyn: true,  msaa: 0, bloom: false, shadows: false, clouds: 0,   trees: 0,   draw: 0.38, water: 0 },
 };
 
 /* ---------- Terrain functions (logic ported from original WorldMaterials) ---------- */
@@ -1864,7 +1867,7 @@ function lerpv(a, b, t) { return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp
 function setupTargets() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cw = Math.max(2, Math.floor(window.__viewW || window.innerWidth)), ch = Math.max(2, Math.floor(window.__viewH || window.innerHeight));
-  const budget = ({ ultra: 2.6e6, high: 1.7e6, medium: 1.0e6, low: 0.6e6 })[gfx.preset] || 1.3e6;
+  const budget = ({ ultra: 2.6e6, high: 1.7e6, medium: 0.55e6, low: 0.32e6, potato: 0.2e6 })[gfx.preset] || 1.3e6;
   let sc = R.scale; const px = cw * dpr * sc * ch * dpr * sc; if (px > budget) sc *= Math.sqrt(budget / px);
   const w = Math.max(2, Math.floor(cw * dpr * sc)), h = Math.max(2, Math.floor(ch * dpr * sc));
   const msaa = (gfx.msaa && MAX_SAMPLES >= 2) ? Math.min(gfx.msaa, MAX_SAMPLES) : 0;
@@ -2329,7 +2332,7 @@ function stepSim(dt) {
   const liftAcc = Math.min(28, fwdSpd * fwdSpd * CFG.lift * (wDmg ? 0.62 : 1) * (stalling ? clamp(fwdSpd / stallMs, 0.25, 0.85) : 1));
   if (stalling) { s.quat = qnorm(qmul(s.quat, qaxis(X, -0.45 * dt))); s.shake = Math.max(s.shake, 0.12); if (s.stallCd <= 0) { s.stallCd = 1.6; GameAudio.error(); } }
   s.stallCd = Math.max(0, s.stallCd - dt);
-  const dragC = CFG.drag + (s.gear > 0.2 ? 0.0007 : 0) + (s.brake ? 0.0038 : 0), dragM = speed * speed * dragC;
+  const dragC = CFG.drag + (wDmg ? 0.0009 : 0) + (s.gear > 0.2 ? 0.0007 : 0) + (s.brake ? 0.0038 : 0), dragM = speed * speed * dragC;
   const acc = [fwd[0] * thrust + up[0] * liftAcc, fwd[1] * thrust + up[1] * liftAcc + CFG.gravity, fwd[2] * thrust + up[2] * liftAcc];
   if (speed > 0.1) { acc[0] -= s.vel[0] / speed * dragM; acc[1] -= s.vel[1] / speed * dragM; acc[2] -= s.vel[2] / speed * dragM; }
   s.vel = [s.vel[0] + acc[0] * dt, s.vel[1] + acc[1] * dt, s.vel[2] + acc[2] * dt];
@@ -2392,6 +2395,16 @@ function stepSim(dt) {
   const hdg = (Math.atan2(-fwd[0], -fwd[2]) / DEG + 360) % 360, pw = Math.asin(clamp(fwd[1], -1, 1)) / DEG, rw = Math.atan2(right[1], up[1]) / DEG;
   Object.assign(TEL, { airKts: kts, mach, altFt: Math.max(0, s.pos[1] * 3.28084), aglFt: Math.max(0, agl * 3.28084), vsi: s.vel[1] * 196.85, hdg, pitch: pw, roll: rw, thr: s.throttle, rpm: s.rpm, eng: s.engineOn, starting: s.starting, ab: s.ab, gear: s.gearDown, brake: s.brake, hull: s.hull, g: s.g, stall: stalling, pullUp, ground: s.onGround, rwy: s.onRunway, cam: s.cam, obj, objI: idx, objN: rings.length, wpNm: dNm, wpBrg: brg, time: s.flightT, aero: s.aeroText, agl });
   s.speedKts = kts; s.mach = mach; s.stalling = stalling;
+  // torn wing + high speed: the remaining wing / airframe is overstressed and breaks up
+  if (wl && !s.onGround) {
+    const over = kts / spec.maxKts;
+    if (over > 0.7) {
+      s.hull -= dt * (over - 0.7) * 160; s.shake = Math.max(s.shake, 0.3 + (over - 0.7) * 2);
+      if (s.stressMsgT <= 0) { s.stressMsgT = 2; say('AIRFRAME OVERSTRESS - SLOW DOWN!', 1.8); GameAudio.error(); }
+      if (s.hull <= 0) { s.hull = 0; startDying(); return; }
+    }
+    s.stressMsgT = Math.max(0, (s.stressMsgT || 0) - dt);
+  }
   if (wl && Math.random() < dt * 40) { const sp = vadd(s.pos, qrot(s.quat, [wl * 2.4, 2.1, 3.2])); emit(true, 1, sp[0], sp[1], sp[2], s.vel[0] * 0.3, 1.5, s.vel[2] * 0.3, 1.6, 4, 0.5, 1.6, 0.55, 0.12, 0.8, 1.2); emit(false, 0, sp[0], sp[1], sp[2], s.vel[0] * 0.4, 2, s.vel[2] * 0.4, 1.6, 5, 2.6, 0.07, 0.07, 0.07, 0.6, 0.6); }
   combatStep(dt);
   // audio
@@ -2568,7 +2581,7 @@ function engineStep(dt, speed, kts, gh) {
   if (skim) s.ingest = Math.min(1, s.ingest + dt * 0.5); else if (!depthMax) s.ingest = Math.max(0, s.ingest - dt * 0.35);
   // heat
   const thrN = s.throttle, rpm = s.rpm;
-  let src = 0.010 + 0.014 * rpm * thrN + (s.ab ? 0.05 : 0) + s.ingest * 0.5;
+  let src = 0.010 + 0.014 * rpm * thrN + (s.ab ? 0.05 : 0) + s.ingest * 0.5 + (s.wingLost ? 0.018 + 0.03 * thrN : 0);
   if (!s.engineOn) src *= 0.15;
   const cool = (0.035 + 0.07 * clamp(speed / 160, 0, 1.5)) * (0.35 + 0.65 * s.heat);
   s.heat = clamp(s.heat + (src - cool) * dt, 0, 1.05);
@@ -2881,7 +2894,7 @@ function menuBody() {
   if (menuTab === 'set') return `
    <div class="row"><label>آب‌وهوا</label>${seg('weather', Object.entries(WEATHER_LABELS), prefs.weather)}</div>
    <div class="row"><label>ساعت روز</label>${seg('time', Object.entries(TIME_LABELS), prefs.time)}</div>
-   <div class="row"><label>گرافیک</label>${seg('preset', [['ultra', 'اولترا'], ['high', 'بالا'], ['medium', 'متوسط'], ['low', 'کم']], prefs.preset)}</div>
+   <div class="row"><label>گرافیک</label>${seg('preset', [['ultra', 'اولترا'], ['high', 'بالا'], ['medium', 'متوسط'], ['low', 'کم'], ['potato', 'خیلی کم']], prefs.preset)}</div>
    <div class="row"><label>بارگذاری نقشه</label>${seg('chunk', [['full', 'کل نقشه'], ['chunked', 'تکه‌تکه']], prefs.chunk)}</div>
    <div class="row"><label>حساسیت کنترل</label><input type="range" min="0.5" max="1.8" step="0.1" value="${prefs.sens}" data-r="sens"></div>
    <div class="row"><label>معکوس‌کردن بالا/پایین</label>${seg('invert', [['0', 'خاموش'], ['1', 'روشن']], prefs.invert ? 1 : 0)}</div>
@@ -2938,7 +2951,7 @@ function closeG() { if (gpanel) { gpanel.remove(); gpanel = null; } }
 function openG() {
   if (gpanel) return closeG();
   gpanel = $(`<div class="glass gpanel"><div class="row"><b>گرافیک</b><div class="btn sm" id="x">✕</div></div>
-   <div class="row"><label>پریست</label>${seg('preset', [['ultra', 'اولترا'], ['high', 'بالا'], ['medium', 'متوسط'], ['low', 'کم']], prefs.preset)}</div>
+   <div class="row"><label>پریست</label>${seg('preset', [['ultra', 'اولترا'], ['high', 'بالا'], ['medium', 'متوسط'], ['low', 'کم'], ['potato', 'خیلی کم']], prefs.preset)}</div>
    <div class="row"><label>وضوح</label><input type="range" min="0.4" max="1" step="0.05" value="${gfx.res}" data-r="res"></div>
    <div class="row"><label>دید دور</label><input type="range" min="0.4" max="1.2" step="0.1" value="${gfx.draw}" data-r="draw"></div>
    <div class="row"><label>سایه</label>${seg('shadows', [['1', 'روشن'], ['0', 'خاموش']], gfx.shadows ? 1 : 0)}</div>
@@ -3067,7 +3080,7 @@ async function setChunkMode(m) {
 /* ---------- loop ---------- */
 let last = 0, drsT = 0, ft = 16.7, menuCam = 0, frameN = 0, drsGood = 0;
 function applySavedGfx() { const p = GFX_PRESETS[prefs.preset]; if (p) Object.assign(gfx, p, { preset: prefs.preset }); else if (prefs.gfx && prefs.gfx.res) Object.assign(gfx, prefs.gfx, { preset: 'custom' }); }
-function autoPreset() { const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent); if (!localStorage.getItem('asw_prefs_v3') && mobile) { prefs.preset = 'medium'; prefs.chunk = 'chunked'; } }
+function autoPreset() { const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent); if (!localStorage.getItem('asw_prefs_v3') && mobile) { prefs.preset = 'low'; prefs.chunk = 'chunked'; } }
 
 function frame(tms) {
   requestAnimationFrame(frame);
@@ -3090,7 +3103,7 @@ function frame(tms) {
   // dynamic resolution: few, big, rare steps (each one reallocates targets and would flicker)
   drsT += dt; drsGood = ft < 17.5 ? drsGood + dt : 0;
   if (gfx.dyn && G.status !== 'LOADING' && drsT > 3.5) {
-    let ns = R.scale; if (ft > 27) ns = Math.max(0.5, R.scale - 0.15); else if (drsGood > 14 && R.scale < gfx.res) { ns = Math.min(gfx.res, R.scale + 0.1); drsGood = 0; }
+    let ns = R.scale; if (ft > 27) ns = Math.max(0.33, R.scale - 0.12); else if (drsGood > 14 && R.scale < gfx.res) { ns = Math.min(gfx.res, R.scale + 0.1); drsGood = 0; }
     if (Math.abs(ns - R.scale) > 0.01) { R.scale = ns; setupTargets(); drsT = 0; ft = 20; }
   }
   if (!playing && G.status !== 'MENU') GameAudio.silence && 0;
