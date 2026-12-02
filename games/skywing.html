@@ -11,6 +11,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 #hud{pointer-events:none}
 #ui{position:absolute;inset:0;pointer-events:none}
 #ui>*{pointer-events:auto}
+#note{position:absolute;left:50%;top:14%;transform:translateX(-50%);max-width:80%;padding:7px 14px;border-radius:10px;background:rgba(0,0,0,.72);color:#fff;font:600 13px/1.5 sans-serif;text-align:center;direction:rtl;pointer-events:none;opacity:0;transition:opacity .3s;z-index:60}
 #dbg{position:absolute;left:6px;top:6px;margin:0;padding:4px 6px;font:11px/1.35 monospace;color:#7cff9b;background:rgba(0,0,0,.55);border-radius:6px;pointer-events:none;direction:ltr;text-align:left;white-space:pre;z-index:70;display:none}
 .glass{background:linear-gradient(180deg,rgba(10,22,40,.95),rgba(5,12,24,.97));border:1px solid rgba(80,190,255,.28);border-radius:14px;box-shadow:0 8px 40px rgba(0,0,0,.5)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:8px 16px;border-radius:10px;border:1px solid rgba(100,200,255,.4);background:rgba(20,50,80,.7);color:#d8f0ff;font:700 14px Tahoma,system-ui;cursor:pointer}
@@ -61,7 +62,7 @@ input[type=range]{width:150px;accent-color:#22d3ee;touch-action:pan-x!important}
 #rotate{position:absolute;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:#02060c;flex-direction:column;gap:14px;font:700 15px Tahoma}
 .center{z-index:40}.menu{z-index:35}
 </style></head>
-<body><div id="stage"><canvas id="gl"></canvas><canvas id="hud"></canvas><div id="ui"></div><pre id="dbg"></pre></div>
+<body><div id="stage"><canvas id="gl"></canvas><canvas id="hud"></canvas><div id="ui"></div><pre id="dbg"></pre><div id="note"></div></div>
 <script>window.__DOMITO=true;
 (function(){
 'use strict';
@@ -2537,7 +2538,9 @@ function drawHUD() {
 }
 function wrapText(c, text, x, y, mw, lh) { const words = text.split(' '); let line = '', yy = y; for (const w of words) { const t = line ? line + ' ' + w : w; if (c.measureText(t).width > mw && line) { c.fillText(line, x, yy); line = w; yy += lh; } else line = t; } c.fillText(line, x, yy); }
 const fmtTime = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-const FPS = { fps: 60, acc: 0, n: 0, avg: 16 }, SYS = { gpu: '?', bat: null };
+const FPS = { fps: 60, acc: 0, n: 0, avg: 16, worst: 0, worstShown: 0, lastT: 0 }, SYS = { gpu: '?', bat: null };
+let noteTimer = 0;
+function notify(text) { const n = document.getElementById('note'); if (!n) return; n.textContent = text; n.style.opacity = 1; clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.style.opacity = 0; }, 2600); }
 let cpuMs = 0;
 (function () {
   try { const e = gl.getExtension('WEBGL_debug_renderer_info'); SYS.gpu = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch (_) {}
@@ -2554,7 +2557,8 @@ function updateDbg() {
     'CPU/JS: ' + cpuMs.toFixed(1) + ' ms' + (cpuMs > ft * 0.6 ? '  <- CPU-bound' : '  (rest = GPU)'),
     'render: ' + R.w + 'x' + R.h + '  scale ' + R.scale.toFixed(2) + '  dpr ' + (window.devicePixelRatio || 1),
     'preset: ' + prefs.preset + '  msaa ' + (R.msaa || 0) + '  bloom ' + (gfx.bloom ? 1 : 0) + '  shadow ' + (gfx.shadows ? 1 : 0),
-    'draws: ' + R.stats.draws + '  chunks: ' + W.loaded + '/' + W.total,
+    'draws: ' + R.stats.draws + '  chunks: ' + W.loaded + '/' + W.total + '  map: ' + W.mode,
+    'worst frame: ' + FPS.worstShown.toFixed(0) + ' ms',
     'GPU: ' + String(SYS.gpu).slice(0, 44),
     'cores: ' + (navigator.hardwareConcurrency || '?') + '  RAM: ' + (navigator.deviceMemory ? '~' + navigator.deviceMemory + 'GB' : '?') + (m ? '  heap: ' + Math.round(m.usedJSHeapSize / 1048576) + 'MB' : ''),
     b ? 'battery: ' + Math.round(b.level * 100) + '%' + (b.charging ? ' (charging)' : '') : 'battery: n/a'
@@ -3119,8 +3123,9 @@ async function setChunkMode(m) {
   if (m === W.mode) return;
   chunkBusy = true; const prev = G.status; if (prev === 'PLAYING') G.status = 'LOADING';
   if (m === 'full') { UI.loading('در حال بارگذاری کل نقشه…', 0); await loadAll(p => UI.loading('در حال بارگذاری کل نقشه…', p)); W.mode = 'full'; R.fogCap = 1; featureUpdate([0, 0, 0], false); UI.loadDone(); }
-  else { W.mode = 'chunked'; R.fogCap = 1; for (const c of W.chunks) { /* keep what is near, stream will free far */ } }
+  else { W.mode = 'chunked'; R.fogCap = 1; updateStreaming(sim.pos, 0); /* free everything outside the stream radius right away */ }
   if (prev === 'PLAYING') G.status = 'PLAYING'; chunkBusy = false;
+  notify(m === 'full' ? 'کل نقشه بارگذاری شد (' + W.loaded + ' بخش)' : 'حالت تکه‌تکه: فقط اطراف شما بارگذاری می‌شه');
 }
 
 /* ---------- loop ---------- */
@@ -3132,7 +3137,10 @@ function frame(tms) {
   requestAnimationFrame(frame);
   const _t0 = performance.now();
   const dt = Math.min(0.05, Math.max(0.001, (tms - last) / 1000)); last = tms; R.time += dt;
-  FPS.acc += dt; FPS.n++; ft = lerp(ft, dt * 1000, 0.05); if (FPS.acc > 0.5) { FPS.fps = FPS.n / FPS.acc; FPS.acc = 0; FPS.n = 0; updateDbg(); }
+  // FPS uses the real (unclamped) frame time; the sim dt above is capped at 50 ms, which made slow frames look like a frozen counter
+  const rawDt = FPS.lastT ? Math.min(1000, tms - FPS.lastT) : 16.7; FPS.lastT = tms;
+  FPS.acc += rawDt; FPS.n++; if (rawDt > FPS.worst) FPS.worst = rawDt; ft = lerp(ft, Math.min(rawDt, 250), 0.05);
+  if (FPS.acc > 500) { FPS.fps = FPS.n * 1000 / FPS.acc; FPS.worstShown = FPS.worst; FPS.acc = 0; FPS.n = 0; FPS.worst = 0; updateDbg(); }
   const playing = G.status === 'PLAYING', paused = G.status === 'PAUSED' || G.status === 'BRIEF' || G.status === 'MENU' || G.status === 'LOADING';
   if (playing) { const sub = 2, h = dt / sub; for (let i = 0; i < sub; i++) stepSim(h); } else { IN.pressed = IN.pressed.esc ? { esc: 1 } : {}; if (IN.pressed.esc) { UI.pause(); IN.pressed = {}; } }
   const s = sim; let cam;
@@ -3151,7 +3159,7 @@ function frame(tms) {
   drsT += dt; drsGood = ft < 17.5 ? drsGood + dt : 0;
   if (gfx.dyn && G.status === 'PLAYING' && sim && sim.flightT > 15 && drsT > 6) { // not during the first seconds (streaming spikes) -> no resolution jumps at flight start
     let ns = R.scale; if (ft > 27) ns = Math.max(0.33, R.scale - 0.12); else if (drsGood > 14 && R.scale < gfx.res) { ns = Math.min(gfx.res, R.scale + 0.1); drsGood = 0; }
-    if (Math.abs(ns - R.scale) > 0.01) { R.scale = ns; setupTargets(); drsT = 0; ft = 20; }
+    if (Math.abs(ns - R.scale) > 0.01) { const down = ns < R.scale; R.scale = ns; setupTargets(); drsT = 0; ft = 20; notify((down ? 'گوشی درگیره، رزولوشن کم شد: ' : 'گوشی راحت شد، رزولوشن بالا رفت: ') + Math.round(ns * 100) + '٪'); }
   }
   if (!playing && G.status !== 'MENU') GameAudio.silence && 0;
   cpuMs = lerp(cpuMs, performance.now() - _t0, 0.05);
