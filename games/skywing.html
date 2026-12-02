@@ -2260,7 +2260,7 @@ function spawnSim() {
   sim = {
     pos, vel: [0, 0, -speed], quat: qid(), throttle: thr, rpm: eng ? Math.max(0.28, thr) : 0, engineOn: eng, starting: false, startT: 0, ab: false, gearDown: gear, gear: gear ? 1 : 0, brake: false,
     hull: specNow.hull, onGround: !modeInfo.air, onRunway: !modeInfo.air, g: 1, flightT: 0, timerLeft: modeInfo.timer ? CFG.timeLimit : 0, stallCd: 0, pullCd: 0, shake: 0, smokeT: 0, flYaw: 0.45, flPitch: 0.22, flDist: 24,
-    rollAcc: 0, pitchAcc: 0, aeroText: '', aeroT: 0, hasLeft: modeInfo.air, landed: false, heat: 0, fuel: 100, ingest: 0, waterT: 0, dead: false, dying: false, wingLost: 0, wingT: 0, finLost: 0, canardLost: 0, gone: {}, debris: [], dyQ: [], dyT: 0, dyNext: 0, dyEnd: 0, angV: [0, 0, 0], flameReason: '', flameMsgT: 0, cam: 'CHASE', pr: 0, pp: 0, py: 0, camShake: 0, lastAlt: 0,
+    rollAcc: 0, pitchAcc: 0, aeroText: '', aeroT: 0, hasLeft: modeInfo.air, landed: false, heat: 0, fuel: 100, ingest: 0, waterT: 0, dead: false, dying: false, wingLost: 0, wingT: 0, finLost: 0, canardLost: 0, engDead: [false, false], leak: 0, gone: {}, debris: [], dyQ: [], dyT: 0, dyNext: 0, dyEnd: 0, angV: [0, 0, 0], flameReason: '', flameMsgT: 0, cam: 'CHASE', pr: 0, pp: 0, py: 0, camShake: 0, lastAlt: 0,
   };
   ringsNow = buildRings(modeInfo.id); ringIdx = 0; G.score = 0; G.timer = Math.ceil(sim.timerLeft);
   camS = { pos: [pos[0], pos[1] + 5.2, pos[2] + 19], up: [0, 1, 0], fov: CFG.fov };
@@ -2270,7 +2270,7 @@ function spawnSim() {
 }
 function toggleCam() { const i = CAMMODES.indexOf(sim.cam); sim.cam = CAMMODES[(i + 1) % 4]; GameAudio.click(); if (sim.cam === 'FREE_LOOK') { sim.flYaw = 0.45; sim.flPitch = 0.22; } }
 function toggleGear() { if (sim.onGround && sim.gearDown) { GameAudio.error(); return; } sim.gearDown = !sim.gearDown; GameAudio.gear(); }
-function toggleEngine() { if (!(sim.engineOn || sim.starting) && (sim.heat > 0.55 || sim.fuel < 1 || sim.ingest > 0.15)) { GameAudio.error(); sim.flameMsgT = 2; sim.flameReason = sim.fuel < 1 ? 'NO FUEL' : 'ENGINE TOO HOT'; return; } if (sim.engineOn || sim.starting) { sim.engineOn = false; sim.starting = false; sim.ab = false; GameAudio.engStop(); } else { sim.starting = true; sim.startT = 0; GameAudio.engStart(); } }
+function toggleEngine() { if (sim.engDead[0] && sim.engDead[1]) { GameAudio.error(); sim.flameMsgT = 2; sim.flameReason = 'ENGINES DESTROYED'; return; } if (!(sim.engineOn || sim.starting) && (sim.heat > 0.55 || sim.fuel < 1 || sim.ingest > 0.15)) { GameAudio.error(); sim.flameMsgT = 2; sim.flameReason = sim.fuel < 1 ? 'NO FUEL' : 'ENGINE TOO HOT'; return; } if (sim.engineOn || sim.starting) { sim.engineOn = false; sim.starting = false; sim.ab = false; GameAudio.engStop(); } else { sim.starting = true; sim.startT = 0; GameAudio.engStart(); } }
 
 function endGame(status, force) {
   if (G.status !== 'PLAYING') return;
@@ -2328,7 +2328,10 @@ function stepSim(dt) {
   if (s.aeroT > 0) { s.aeroT -= dt; if (s.aeroT <= 0) s.aeroText = ''; }
   // aerodynamics
   const fwd = qrot(s.quat, [0, 0, -1]), up = qrot(s.quat, Y), right = qrot(s.quat, X);
-  const baseThrust = CFG.thrust * spec.thrust * (s.ab ? CFG.abMul : 1), thrust = s.engineOn ? s.rpm * baseThrust : 0;
+  const engAlive = (s.engDead[0] ? 0 : 1) + (s.engDead[1] ? 0 : 1);
+  if (engAlive === 0 && (s.engineOn || s.starting)) { s.engineOn = false; s.starting = false; s.ab = false; }
+  const baseThrust = CFG.thrust * spec.thrust * (s.ab ? CFG.abMul : 1) * (engAlive === 2 ? 1 : 0.55), thrust = s.engineOn ? s.rpm * baseThrust : 0;
+  if (s.engineOn && engAlive === 1 && !s.onGround) { const yw = (s.engDead[0] ? 1 : -1) * 0.16 * s.rpm * dt; s.quat = qnorm(qmul(s.quat, qaxis(Y, yw))); s.quat = qnorm(qmul(s.quat, qaxis(Zv, -yw * 0.6))); } // one engine out: the jet yaws / rolls toward the dead side
   const fwdSpd = Math.max(0, vdot(s.vel, fwd)), stallMs = Math.max(30, CFG.stall * (spec.stallKts / 95)) * (wDmg ? 1.25 : 1);
   const stalling = !s.onGround && fwdSpd < stallMs && s.pos[1] > PLATEAU + 12;
   const liftAcc = Math.min(28, fwdSpd * fwdSpd * CFG.lift * (wDmg ? 0.62 : 1) * (stalling ? clamp(fwdSpd / stallMs, 0.25, 0.85) : 1));
@@ -2619,12 +2622,20 @@ function engineStep(dt, speed, kts, gh) {
     else if (s.fuel <= 0) flameout('OUT OF FUEL');
     if (s.heat > 0.8 && Math.random() < dt * 22) { const np = vadd(s.pos, qrot(s.quat, [(Math.random() < 0.5 ? -1 : 1) * 0.62, 2.1, 9.3])); emit(false, 0, np[0], np[1], np[2], s.vel[0] * 0.5, 1.5, s.vel[2] * 0.5, 0.9, 3, 2.2, 0.05, 0.05, 0.05, 0.65, 0.6); }
   }
+  // fuel leak: drains fast, but stops while the jet is flying upside-down; destroyed engines smoke and burn
+  if (s.leak && !s.onGround) {
+    const inv = qrot(s.quat, Y)[1] < -0.35;
+    if (!inv) { s.fuel = Math.max(0, s.fuel - 2.6 * dt); if (Math.random() < dt * 40) { const lp = vadd(s.pos, qrot(s.quat, [(Math.random() - 0.5) * 1.4, 1.4, 3 + Math.random() * 2])); emit(false, 0, lp[0], lp[1], lp[2], s.vel[0] * 0.6, -3 - Math.random() * 3, s.vel[2] * 0.6, 0.5, 2, 1.6, 0.85, 0.85, 0.75, 0.5, 0.5); } if (s.fuel <= 0 && s.engineOn) flameout('OUT OF FUEL'); s.leakMsgT = (s.leakMsgT || 0) - dt; if (s.leakMsgT <= 0) { s.leakMsgT = 4; say('FUEL LEAK - ROLL INVERTED', 2); } }
+    else if (s.leakWasInv !== true) say('LEAK STOPPED WHILE INVERTED', 1.5);
+    s.leakWasInv = inv;
+  }
+  for (let ei = 0; ei < 2; ei++) if (s.engDead[ei] && Math.random() < dt * 26) { const np = vadd(s.pos, qrot(s.quat, [(ei === 0 ? -1 : 1) * 0.62, 2.1, 9.4])); emit(false, 0, np[0], np[1], np[2], s.vel[0] * 0.5, 1.5, s.vel[2] * 0.5, 1.1, 3, 2.4, 0.05, 0.05, 0.05, 0.75, 0.6); if (Math.random() < 0.5) emit(true, 1, np[0], np[1], np[2], s.vel[0] * 0.6, 0.5, s.vel[2] * 0.6, 0.9, 1, 0.35, 1.5, 0.5, 0.1, 0.9, 0.4); }
   if (s.flameMsgT > 0) s.flameMsgT -= dt;
   if (s.onGround && s.onRunway && vlen(s.vel) < 4) {
     s.fuel = Math.min(100, s.fuel + 7 * dt); s.hull = Math.min(spec.hull, s.hull + 4 * dt); CB.refT += dt;
     if (CB.ammo < CB.maxAmmo && CB.refT > 1.2) { CB.ammo++; CB.refT = 0; GameAudio.click(); }
     CB.refB += dt; if (CB.bombAmmo < CB.maxBomb && CB.refB > 1.6) { CB.bombAmmo++; CB.refB = 0; GameAudio.click(); }
-    if ((s.wingLost || s.finLost || s.canardLost) && s.hull >= spec.hull - 0.5) { s.wingLost = 0; s.wingT = 0; s.finLost = 0; s.canardLost = 0; for (const k in s.gone) if (k.startsWith('wing') || k.startsWith('fins') || k.startsWith('canards')) delete s.gone[k]; say('AIRCRAFT REPAIRED', 2); GameAudio.confirm(); }
+    if ((s.wingLost || s.finLost || s.canardLost || s.leak || s.engDead[0] || s.engDead[1]) && s.hull >= spec.hull - 0.5) { s.engDead = [false, false]; s.leak = 0; s.wingLost = 0; s.wingT = 0; s.finLost = 0; s.canardLost = 0; for (const k in s.gone) if (k.startsWith('wing') || k.startsWith('fins') || k.startsWith('canards')) delete s.gone[k]; say('AIRCRAFT REPAIRED', 2); GameAudio.confirm(); }
   }
   return false;
 }
@@ -2678,9 +2689,16 @@ function damageRandomPart() {
   if (!s.wingLost) opts.push('wing', 'wing', 'wing');
   if (!s.finLost && has('fins')) opts.push('fin');
   if (!s.canardLost && has('canards')) opts.push('canard');
+  if (!(s.engDead[0] && s.engDead[1])) opts.push('engine', 'engine');
+  if (!s.leak) opts.push('tank', 'tank');
   if (!opts.length) return false;
   const k = opts[Math.floor(Math.random() * opts.length)], side = Math.random() < 0.5 ? -1 : 1;
   if (k === 'wing') return loseWing(side);
+  if (k === 'engine') {
+    const alive = [0, 1].filter(i => !s.engDead[i]), i = alive[Math.floor(Math.random() * alive.length)]; s.engDead[i] = true; s.shake = 1; s.camShake = Math.max(s.camShake || 0, 0.8);
+    say(s.engDead[0] && s.engDead[1] ? 'BOTH ENGINES DESTROYED!' : (i === 0 ? 'LEFT' : 'RIGHT') + ' ENGINE DESTROYED!', 3); GameAudio.error(); return true;
+  }
+  if (k === 'tank') { s.leak = 1; s.shake = 0.8; say('FUEL TANK HIT - LEAKING!  ROLL INVERTED TO STOP IT', 3.5); GameAudio.error(); return true; }
   if (k === 'fin') { if (!breakGroup(['fins'], side)) return false; s.finLost = side; say('TAIL FIN LOST!', 3); GameAudio.error(); return true; }
   if (!breakGroup(['canards'], side)) return false; s.canardLost = side; say('CANARD LOST - NOSE HEAVY!', 3); GameAudio.error(); return true;
 }
@@ -2833,7 +2851,7 @@ function onLocalDeath(by) {
 function respawnPvp() {
   const s = sim, idx = Math.max(0, MP.order.indexOf(MP.myId)), a = idx / Math.max(2, MP.order.length) * TAU + Math.random() * 0.4, cx = 0, cz = -1500, p = [cx + Math.cos(a) * 1800, 800, cz + Math.sin(a) * 1800], yaw = Math.atan2(-(cx - p[0]) * -1, -(cz - p[2]) * -1);
   const f = vnorm([cx - p[0], 0, cz - p[2]]), q = qFromEulerYXZ([0, Math.atan2(-f[0], -f[2]), 0]);
-  Object.assign(s, { pos: p, vel: vscale(f, 160), quat: q, dead: false, dying: false, wingLost: 0, wingT: 0, finLost: 0, canardLost: 0, gone: {}, debris: [], dyQ: [], inWater: false, hull: specNow.hull, fuel: 100, heat: 0, ingest: 0, waterT: 0, engineOn: true, starting: false, rpm: 0.7, throttle: 0.75, ab: false, gearDown: false, gear: 0, onGround: false, hasLeft: true, shake: 0 });
+  Object.assign(s, { pos: p, vel: vscale(f, 160), quat: q, dead: false, dying: false, wingLost: 0, wingT: 0, finLost: 0, canardLost: 0, engDead: [false, false], leak: 0, gone: {}, debris: [], dyQ: [], inWater: false, hull: specNow.hull, fuel: 100, heat: 0, ingest: 0, waterT: 0, engineOn: true, starting: false, rpm: 0.7, throttle: 0.75, ab: false, gearDown: false, gear: 0, onGround: false, hasLeft: true, shake: 0 });
   CB.ammo = CB.maxAmmo; MP.lastBy = ''; camS.pos = vadd(p, [0, 5, 19]);
 }
 /* ---------- progressive breakup ---------- */
@@ -2950,6 +2968,7 @@ function drawCombatHUD(c, S, col) {
   else if (!s.engineOn && !s.starting && !s.onGround) { c.fillStyle = '#fb923c'; c.font = `bold ${14 * S}px monospace`; c.fillText('NO ENGINE — GLIDING' + (t.heat > 0.55 ? '  (COOLING ' + Math.round(t.heat * 100) + '%)' : ''), cx, cy - 135 * S); }
   if (s.waterT > 0.05 && blink) { c.fillStyle = '#22d3ee'; c.font = `bold ${20 * S}px monospace`; c.fillText('WING IN WATER! PULL UP', cx, cy + 150 * S); }
   else if (s.ingest > 0.25 && blink) { c.fillStyle = '#22d3ee'; c.font = `bold ${15 * S}px monospace`; c.fillText('ENGINE INGESTING WATER', cx, cy + 150 * S); }
+  if (s.engDead[0] || s.engDead[1] || s.leak) { c.font = `bold ${12 * S}px monospace`; c.fillStyle = blink ? '#fb923c' : '#fde68a'; c.fillText((s.engDead[0] ? 'ENG L X  ' : '') + (s.engDead[1] ? 'ENG R X  ' : '') + (s.leak ? 'FUEL LEAK - ROLL INVERTED' : ''), cx, cy + 190 * S); }
   if (s.fuel < 15 && s.fuel > 0 && blink) { c.fillStyle = '#f43f5e'; c.font = `bold ${14 * S}px monospace`; c.fillText('LOW FUEL', cx, cy + 170 * S); }
   if (t.msg) { c.fillStyle = '#fde047'; c.font = `bold ${20 * S}px monospace`; c.fillText(t.msg, cx, cy + 96 * S); }
   if (s.dying) { c.fillStyle = 'rgba(60,0,0,.22)'; c.fillRect(0, 0, hudW, hudH); c.fillStyle = Math.floor(R.time * 5) % 2 ? '#ef4444' : '#fecaca'; c.font = `bold ${24 * S}px monospace`; c.fillText('CRITICAL DAMAGE — AIRFRAME BREAKING UP', cx, cy - 60 * S); }
