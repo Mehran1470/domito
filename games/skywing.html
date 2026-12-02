@@ -2230,7 +2230,7 @@ window.GameAudio = GameAudio;
 /* =====================================================================
    08_game: state, input, flight simulation (ported), camera, FX, HUD
    ===================================================================== */
-const prefs = { aircraft: 0, mode: 'free_flight', preset: 'high', sens: 1, invert: false, forceTouch: false, weather: 'clear', time: 'noon', chunk: 'full', sfxMute: false, musMute: false, showFps: false, npc: true, npcFire: true, gfx: {} };
+const prefs = { aircraft: 0, mode: 'free_flight', preset: 'high', sens: 1, invert: false, forceTouch: false, weather: 'clear', time: 'noon', chunk: 'full', sfxMute: false, musMute: false, showFps: false, npc: true, npcFire: true, voice: true, gfx: {} };
 const stats = { flights: 0, seconds: 0, landings: 0, missions: 0, topKts: 0, topMach: 0, best: 0 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('asw_prefs_v3') || '{}')); Object.assign(stats, JSON.parse(localStorage.getItem('asw_stats_v2') || '{}')); } catch (_) {}
 const savePrefs = () => { try { localStorage.setItem('asw_prefs_v3', JSON.stringify(prefs)); } catch (_) {} };
@@ -2241,7 +2241,7 @@ const IN = { keys: {}, ax: 0, ay: 0, touchThr: null, ab: false, brake: false, ya
 const CFG = { thrust: 46, abMul: 1.55, lift: 0.0115, drag: 0.0014, stall: 52, sens: 1, gravity: -9.81, fov: 62, timeLimit: 150 };
 
 /* ---------- keyboard ---------- */
-const KEYMAP = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', q: 'yawL', e: 'yawR', Shift: 'thrUp', Control: 'thrDn', ' ': 'ab', b: 'brake', g: 'gear', p: 'eng', c: 'cam', Escape: 'esc', Enter: 'ok', f: 'fire', x: 'bomb' };
+const KEYMAP = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', q: 'yawL', e: 'yawR', Shift: 'thrUp', Control: 'thrDn', ' ': 'ab', b: 'brake', g: 'gear', p: 'eng', c: 'cam', Escape: 'esc', Enter: 'ok', f: 'fire', x: 'bomb', j: 'eject', r: 'ext' };
 addEventListener('keydown', e => { const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (!k) return; if (!IN.keys[k]) IN.pressed[k] = true; IN.keys[k] = true; if (e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault(); });
 addEventListener('keyup', e => { const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (k) IN.keys[k] = false; });
 addEventListener('blur', () => { IN.keys = {}; IN.ax = IN.ay = 0; });
@@ -2260,7 +2260,7 @@ function spawnSim() {
   sim = {
     pos, vel: [0, 0, -speed], quat: qid(), throttle: thr, rpm: eng ? Math.max(0.28, thr) : 0, engineOn: eng, starting: false, startT: 0, ab: false, gearDown: gear, gear: gear ? 1 : 0, brake: false,
     hull: specNow.hull, onGround: !modeInfo.air, onRunway: !modeInfo.air, g: 1, flightT: 0, timerLeft: modeInfo.timer ? CFG.timeLimit : 0, stallCd: 0, pullCd: 0, shake: 0, smokeT: 0, flYaw: 0.45, flPitch: 0.22, flDist: 24,
-    rollAcc: 0, pitchAcc: 0, aeroText: '', aeroT: 0, hasLeft: modeInfo.air, landed: false, heat: 0, fuel: 100, ingest: 0, waterT: 0, dead: false, dying: false, wingLost: 0, wingT: 0, finLost: 0, canardLost: 0, engDead: [false, false], leak: 0, gone: {}, debris: [], dyQ: [], dyT: 0, dyNext: 0, dyEnd: 0, angV: [0, 0, 0], flameReason: '', flameMsgT: 0, cam: 'CHASE', pr: 0, pp: 0, py: 0, camShake: 0, lastAlt: 0,
+    rollAcc: 0, pitchAcc: 0, aeroText: '', aeroT: 0, hasLeft: modeInfo.air, landed: false, heat: 0, fuel: 100, ingest: 0, waterT: 0, dead: false, dying: false, wingLost: 0, wingT: 0, finLost: 0, canardLost: 0, engDead: [false, false], leak: 0, engFire: [0, 0], ext: 2, canopyBroken: false, belly: false, ejected: false, chute: false, chuteFail: false, ejT: 0, gf: 1, pvel: null, gearHold: 0, ejArm: 0, gone: {}, debris: [], dyQ: [], dyT: 0, dyNext: 0, dyEnd: 0, angV: [0, 0, 0], flameReason: '', flameMsgT: 0, cam: 'CHASE', pr: 0, pp: 0, py: 0, camShake: 0, lastAlt: 0,
   };
   ringsNow = buildRings(modeInfo.id); ringIdx = 0; G.score = 0; G.timer = Math.ceil(sim.timerLeft);
   camS = { pos: [pos[0], pos[1] + 5.2, pos[2] + 19], up: [0, 1, 0], fov: CFG.fov };
@@ -2269,7 +2269,7 @@ function spawnSim() {
   stats.flights++; saveStats();
 }
 function toggleCam() { const i = CAMMODES.indexOf(sim.cam); sim.cam = CAMMODES[(i + 1) % 4]; GameAudio.click(); if (sim.cam === 'FREE_LOOK') { sim.flYaw = 0.45; sim.flPitch = 0.22; } }
-function toggleGear() { if (sim.onGround && sim.gearDown) { GameAudio.error(); return; } sim.gearDown = !sim.gearDown; GameAudio.gear(); }
+function toggleGear() { if (sim.belly || (sim.onGround && sim.gearDown)) { GameAudio.error(); return; } sim.gearDown = !sim.gearDown; sim.gearHold = 7; GameAudio.gear(); }
 function toggleEngine() { if (sim.engDead[0] && sim.engDead[1]) { GameAudio.error(); sim.flameMsgT = 2; sim.flameReason = 'ENGINES DESTROYED'; return; } if (!(sim.engineOn || sim.starting) && (sim.heat > 0.55 || sim.fuel < 1 || sim.ingest > 0.15)) { GameAudio.error(); sim.flameMsgT = 2; sim.flameReason = sim.fuel < 1 ? 'NO FUEL' : 'ENGINE TOO HOT'; return; } if (sim.engineOn || sim.starting) { sim.engineOn = false; sim.starting = false; sim.ab = false; GameAudio.engStop(); } else { sim.starting = true; sim.startT = 0; GameAudio.engStart(); } }
 
 function endGame(status, force) {
@@ -2284,8 +2284,9 @@ function endGame(status, force) {
 const Y = [0, 1, 0], X = [1, 0, 0], Zv = [0, 0, 1];
 function stepSim(dt) {
   const s = sim, spec = specNow, P = IN.pressed;
-  if (P.cam) toggleCam(); if (P.gear) toggleGear(); if (P.eng) toggleEngine(); if (P.esc) UI.pause(); if (P.fire) fireMissile(); if (P.bomb) dropBomb(); IN.pressed = {};
+  if (P.cam) toggleCam(); if (P.gear) toggleGear(); if (P.eng) toggleEngine(); if (P.esc) UI.pause(); if (P.fire) fireMissile(); if (P.bomb) dropBomb(); if (P.ext) useExtinguisher(); if (P.eject) tryEject(); IN.pressed = {};
   if (G.status !== 'PLAYING') return;
+  if (s.ejected) { ejectStep(dt); return; }
   if (s.dying) { dyingStep(dt); return; }
   if (s.dead) { deadStep(dt); return; }
   const K = IN.keys;
@@ -2300,6 +2301,13 @@ function stepSim(dt) {
   else if (s.engineOn) s.rpm = lerp(s.rpm, s.ab ? 1.25 : 0.22 + s.throttle * 0.78, Math.min(1, dt * 2.2));
   s.brake = !!(K.brake || IN.brake);
   s.gear = lerp(s.gear, s.gearDown ? 1 : 0, Math.min(1, dt * 3.5));
+  // automatic landing gear: tucks in after take-off, comes down when slow and low (pressing G takes manual control for a few seconds)
+  s.gearHold = Math.max(0, (s.gearHold || 0) - dt);
+  if (!s.onGround && s.hasLeft && !s.belly && s.gearHold <= 0) {
+    const aglA = s.pos[1] - groundH(s.pos[0], s.pos[2]), ktsA = vlen(s.vel) * KTS;
+    if (s.gearDown && aglA > 90 && ktsA > 200 && s.vel[1] > 1) { s.gearDown = false; GameAudio.gear(); }
+    else if (!s.gearDown && aglA < 230 && ktsA < 250 && (s.vel[1] < -1.5 || ktsA < 170)) { s.gearDown = true; GameAudio.gear(); speak('Gear down', 'geardn', 8); }
+  }
   // stick
   let rr = 0, rp = 0, ry = 0;
   if (K.left) rr -= 1; if (K.right) rr += 1; if (K.up) rp += 1; if (K.down) rp -= 1; if (K.yawL || IN.yawL) ry += 1; if (K.yawR || IN.yawR) ry -= 1;
@@ -2334,7 +2342,7 @@ function stepSim(dt) {
   if (s.engineOn && engAlive === 1 && !s.onGround) { const yw = (s.engDead[0] ? 1 : -1) * 0.16 * s.rpm * dt; s.quat = qnorm(qmul(s.quat, qaxis(Y, yw))); s.quat = qnorm(qmul(s.quat, qaxis(Zv, -yw * 0.6))); } // one engine out: the jet yaws / rolls toward the dead side
   const fwdSpd = Math.max(0, vdot(s.vel, fwd)), stallMs = Math.max(30, CFG.stall * (spec.stallKts / 95)) * (wDmg ? 1.25 : 1);
   const stalling = !s.onGround && fwdSpd < stallMs && s.pos[1] > PLATEAU + 12;
-  const liftAcc = Math.min(28, fwdSpd * fwdSpd * CFG.lift * (wDmg ? 0.62 : 1) * (stalling ? clamp(fwdSpd / stallMs, 0.25, 0.85) : 1));
+  const liftAcc = (s.belly && s.onGround) ? 0 : Math.min(28, fwdSpd * fwdSpd * CFG.lift * (wDmg ? 0.62 : 1) * (stalling ? clamp(fwdSpd / stallMs, 0.25, 0.85) : 1));
   if (stalling) { s.quat = qnorm(qmul(s.quat, qaxis(X, -0.45 * dt))); s.shake = Math.max(s.shake, 0.12); if (s.stallCd <= 0) { s.stallCd = 1.6; GameAudio.error(); } }
   s.stallCd = Math.max(0, s.stallCd - dt);
   const dragC = CFG.drag + (wDmg ? 0.0009 : 0) + (s.gear > 0.2 ? 0.0007 : 0) + (s.brake ? 0.0038 : 0), dragM = speed * speed * dragC;
@@ -2343,6 +2351,11 @@ function stepSim(dt) {
   s.vel = [s.vel[0] + acc[0] * dt, s.vel[1] + acc[1] * dt, s.vel[2] + acc[2] * dt];
   if (speed > 8 && !s.onGround) { const k = clamp(speed / 70 * 2.2 * dt, 0, 0.25); s.vel = vlerp(s.vel, vscale(fwd, speed), k); }
   const maxMs = spec.maxKts / KTS; if (vlen(s.vel) > maxMs) s.vel = vscale(vnorm(s.vel), maxMs);
+  if (s.pvel && dt > 0 && !s.onGround) { // load factor along the jet's "up" axis (softened so the effects stay playable)
+    const ax = (s.vel[0] - s.pvel[0]) / dt, ay = (s.vel[1] - s.pvel[1]) / dt + 9.81, az = (s.vel[2] - s.pvel[2]) / dt, gz = (ax * up[0] + ay * up[1] + az * up[2]) / 9.81, ge = 1 + (clamp(gz, -12, 20) - 1) * 0.4;
+    s.gf = lerp(s.gf || 1, ge, Math.min(1, dt * 4));
+  } else s.gf = lerp(s.gf || 1, 1, Math.min(1, dt * 4));
+  s.pvel = s.vel.slice();
   s.pos = [s.pos[0] + s.vel[0] * dt, s.pos[1] + s.vel[1] * dt, s.pos[2] + s.vel[2] * dt];
   const wd = Math.hypot(s.pos[0], s.pos[2]); if (wd > 9200) { const pull = (wd - 9200) * 0.002; s.pos[0] -= s.pos[0] / wd * pull; s.pos[2] -= s.pos[2] / wd * pull; }
   if (s.pos[1] > 5500) { s.pos[1] = 5500; s.vel[1] = Math.min(0, s.vel[1]); }
@@ -2350,7 +2363,7 @@ function stepSim(dt) {
   const gh = groundH(s.pos[0], s.pos[2]), onRw = GI_runway, agl = s.pos[1] - gh;
   let eul = qToEulerYXZ(s.quat); const rollDeg = eul[2] / DEG, pitchDeg = eul[0] / DEG;
   const pullUp = !s.onGround && agl < 75 && s.vel[1] < -12 && !s.gearDown;
-  if (pullUp && s.pullCd <= 0) { s.pullCd = 1.4; GameAudio.error(); } s.pullCd = Math.max(0, s.pullCd - dt);
+  if (pullUp && s.pullCd <= 0) { s.pullCd = 1.4; GameAudio.error(); speak('Pull up', 'pullup', 2.5); } s.pullCd = Math.max(0, s.pullCd - dt);
   if (s.pos[1] <= gh) {
     const sink = -s.vel[1], water = gh <= 0.1;
     if (!s.onGround) {
@@ -2359,6 +2372,8 @@ function stepSim(dt) {
       if (onRw && s.gearDown && safe && sink < 14) {
         s.onGround = true; s.onRunway = true; s.smokeT = 0.65; s.shake = Math.min(0.4, sink * 0.04); GameAudio.thud();
         if (s.hasLeft && !s.landed) { s.landed = true; addScore(sink < 4.5 ? 500 : 300); stats.landings++; saveStats(); }
+      } else if (!s.gearDown && gh > 1 && Math.abs(rollDeg) < 14 && pitchDeg > -8 && pitchDeg < 20 && sink < 6.5) {
+        s.onGround = true; s.onRunway = onRw; s.belly = true; s.hull = Math.max(1, s.hull - 22); s.shake = 0.8; GameAudio.thud(); GameAudio.boom(); addScore(onRw ? 250 : 120); say('BELLY LANDING - GEAR UP', 3); speak('Brace', 'brace', 4);
       } else if (s.gearDown && safe && sink < 8 && gh > 1) { s.onGround = true; s.onRunway = false; s.hull = Math.max(0, s.hull - 18); s.shake = 0.55; GameAudio.thud(); }
       else {
         const dmg = (sink > 12 || !s.gearDown) ? 100 : 45; s.hull = Math.max(0, s.hull - dmg); s.shake = 0.85; GameAudio.boom(); crashFx(s);
@@ -2371,8 +2386,9 @@ function stepSim(dt) {
       s.pos[1] = gh; if (s.vel[1] < 0) s.vel[1] = 0; s.onRunway = onRw;
       eul = qToEulerYXZ(s.quat); eul[2] = lerp(eul[2], 0, Math.min(1, dt * 8)); if (eul[0] < 0) eul[0] = lerp(eul[0], 0, Math.min(1, dt * 8)); else if (eul[0] > 0.28) eul[0] = 0.28; s.quat = qFromEulerYXZ(eul);
       const gs = Math.hypot(s.vel[0], s.vel[2]); let f = qrot(s.quat, [0, 0, -1]); f[1] = 0; f = vnorm(f);
-      const brk = s.brake ? 24 : s.throttle < 0.08 ? 8.5 : 1.4, ns = Math.max(0, gs - brk * dt); s.vel[0] = f[0] * ns; s.vel[2] = f[2] * ns;
-      if ((rp > 0.15 && kts > 115) || kts > 155) if (liftAcc > 9.81 || (rp > 0.2 && kts > 118)) { s.onGround = false; s.hasLeft = true; s.landed = false; s.vel[1] = Math.max(4.5, fwdSpd * Math.sin(Math.max(0.08, eul[0]))); s.pos[1] = gh + 0.5; }
+      const brk = s.belly ? (s.brake ? 30 : 15) : s.brake ? 24 : s.throttle < 0.08 ? 8.5 : 1.4, ns = Math.max(0, gs - brk * dt); s.vel[0] = f[0] * ns; s.vel[2] = f[2] * ns;
+      if (s.belly && gs > 4) { for (let i = 0; i < 4; i++) emit(true, 1, s.pos[0] + (Math.random() - 0.5) * 3, s.pos[1] + 0.2, s.pos[2] + (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 10, 2 + Math.random() * 6, (Math.random() - 0.5) * 10, 0.5, 0, 0.35, 1.6, 0.9, 0.3, 0.9, 0.5); s.shake = Math.max(s.shake, 0.25); }
+      if (!s.belly) if ((rp > 0.15 && kts > 115) || kts > 155) if (liftAcc > 9.81 || (rp > 0.2 && kts > 118)) { s.onGround = false; s.hasLeft = true; s.landed = false; s.vel[1] = Math.max(4.5, fwdSpd * Math.sin(Math.max(0.08, eul[0]))); s.pos[1] = gh + 0.5; }
     }
   } else if (agl > 1.8) { s.onGround = false; s.hasLeft = true; }
   if (engineStep(dt, speed, kts, gh)) return;
@@ -2542,6 +2558,15 @@ function drawHUD() {
 function wrapText(c, text, x, y, mw, lh) { const words = text.split(' '); let line = '', yy = y; for (const w of words) { const t = line ? line + ' ' + w : w; if (c.measureText(t).width > mw && line) { c.fillText(line, x, yy); line = w; yy += lh; } else line = t; } c.fillText(line, x, yy); }
 const fmtTime = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const FPS = { fps: 60, acc: 0, n: 0, avg: 16, worst: 0, worstShown: 0, lastT: 0 }, SYS = { gpu: '?', bat: null };
+const VOICE = {};
+function speak(text, key, cd = 6) {
+  try {
+    if (prefs.voice === false || prefs.sfxMute || !window.speechSynthesis) return;
+    const now = performance.now(), k = key || text; if (VOICE[k] && now - VOICE[k] < cd * 1000) return; VOICE[k] = now;
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 1.08; u.pitch = 0.85; u.volume = 1;
+    window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+  } catch (_) {}
+}
 let noteTimer = 0;
 function notify(text) { const n = document.getElementById('note'); if (!n) return; n.textContent = text; n.style.opacity = 1; clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.style.opacity = 0; }, 2600); }
 let cpuMs = 0;
@@ -2562,7 +2587,7 @@ function updateDbg() {
     'preset: ' + prefs.preset + '  msaa ' + (R.msaa || 0) + '  bloom ' + (gfx.bloom ? 1 : 0) + '  shadow ' + (gfx.shadows ? 1 : 0),
     'draws: ' + R.stats.draws + '  chunks: ' + W.loaded + '/' + W.total + '  map: ' + W.mode,
     'worst frame: ' + FPS.worstShown.toFixed(0) + ' ms',
-    'GPU: ' + String(SYS.gpu).slice(0, 44),
+    'G: ' + (sim ? sim.gf.toFixed(1) : '-') + '   GPU: ' + String(SYS.gpu).slice(0, 36),
     'cores: ' + (navigator.hardwareConcurrency || '?') + '  RAM: ' + (navigator.deviceMemory ? '~' + navigator.deviceMemory + 'GB' : '?') + (m ? '  heap: ' + Math.round(m.usedJSHeapSize / 1048576) + 'MB' : ''),
     b ? 'battery: ' + Math.round(b.level * 100) + '%' + (b.charging ? ' (charging)' : '') : 'battery: n/a'
   ];
@@ -2574,11 +2599,11 @@ function updateDbg() {
    missiles, drones, and room (2+ player) multiplayer sync
    ===================================================================== */
 const MP = { active: false, net: null, myId: 'me', over: false, started: false, sendT: 0, shotN: 0, seen: new Set(), players: {}, kills: 0, deaths: 0, k: {}, winKills: 5, order: [], names: {} };
-const CB = { enemies: [], missiles: [], ammo: 6, maxAmmo: 6, fireCd: 0, lockId: null, lockT: 0, lockOK: false, kills: 0, msg: '', msgT: 0, warnMsl: false, warnT: 0, deadT: 0, refT: 0, mid: 0, bombs: [], bombAmmo: 4, maxBomb: 4, bombCd: 0, refB: 0 };
+const CB = { enemies: [], missiles: [], ammo: 6, maxAmmo: 6, fireCd: 0, lockId: null, lockT: 0, lockOK: false, kills: 0, msg: '', msgT: 0, warnMsl: false, warnT: 0, deadT: 0, refT: 0, mid: 0, bombs: [], fires: [], bombAmmo: 4, maxBomb: 4, bombCd: 0, refB: 0 };
 const ENEMY_TINT = [1.0, 0.55, 0.5];
 
 function combatReset(modeId) {
-  CB.enemies = []; CB.missiles = []; CB.bombs = []; CB.bombAmmo = CB.maxBomb; CB.bombCd = 0; CB.ammo = CB.maxAmmo; CB.fireCd = 0; CB.lockId = null; CB.lockT = 0; CB.lockOK = false; CB.kills = 0; CB.msg = ''; CB.warnMsl = false;
+  CB.enemies = []; CB.missiles = []; CB.bombs = []; CB.fires = []; CB.bombAmmo = CB.maxBomb; CB.bombCd = 0; CB.ammo = CB.maxAmmo; CB.fireCd = 0; CB.lockId = null; CB.lockT = 0; CB.lockOK = false; CB.kills = 0; CB.msg = ''; CB.warnMsl = false;
   if (modeId === 'dogfight' && prefs.npc !== false) for (let i = 0; i < 3; i++) spawnDrone(i);
   if (modeId === 'pvp') { MP.kills = 0; MP.deaths = 0; MP.over = false; for (const id in MP.players) { MP.players[id].alive = true; } }
 }
@@ -2586,7 +2611,7 @@ function say(t, d = 2) { CB.msg = t; CB.msgT = d; }
 
 /* ---------- engine: water, heat, fuel, flameout ---------- */
 function flameout(why) {
-  const s = sim; if (!s.engineOn && !s.starting) return;
+  const s = sim; if (!s.engineOn && !s.starting) return; speak('Engine out', 'eout', 5);
   s.engineOn = false; s.starting = false; s.ab = false; s.flameReason = why; s.flameMsgT = 5; GameAudio.engStop(); GameAudio.error(); s.shake = Math.max(s.shake, 0.5);
 }
 function engineStep(dt, speed, kts, gh) {
@@ -2622,6 +2647,7 @@ function engineStep(dt, speed, kts, gh) {
     else if (s.fuel <= 0) flameout('OUT OF FUEL');
     if (s.heat > 0.8 && Math.random() < dt * 22) { const np = vadd(s.pos, qrot(s.quat, [(Math.random() < 0.5 ? -1 : 1) * 0.62, 2.1, 9.3])); emit(false, 0, np[0], np[1], np[2], s.vel[0] * 0.5, 1.5, s.vel[2] * 0.5, 0.9, 3, 2.2, 0.05, 0.05, 0.05, 0.65, 0.6); }
   }
+  stepEngineFire(dt);
   // fuel leak: drains fast, but stops while the jet is flying upside-down; destroyed engines smoke and burn
   if (s.leak && !s.onGround) {
     const inv = qrot(s.quat, Y)[1] < -0.35;
@@ -2635,7 +2661,7 @@ function engineStep(dt, speed, kts, gh) {
     s.fuel = Math.min(100, s.fuel + 7 * dt); s.hull = Math.min(spec.hull, s.hull + 4 * dt); CB.refT += dt;
     if (CB.ammo < CB.maxAmmo && CB.refT > 1.2) { CB.ammo++; CB.refT = 0; GameAudio.click(); }
     CB.refB += dt; if (CB.bombAmmo < CB.maxBomb && CB.refB > 1.6) { CB.bombAmmo++; CB.refB = 0; GameAudio.click(); }
-    if ((s.wingLost || s.finLost || s.canardLost || s.leak || s.engDead[0] || s.engDead[1]) && s.hull >= spec.hull - 0.5) { s.engDead = [false, false]; s.leak = 0; s.wingLost = 0; s.wingT = 0; s.finLost = 0; s.canardLost = 0; for (const k in s.gone) if (k.startsWith('wing') || k.startsWith('fins') || k.startsWith('canards')) delete s.gone[k]; say('AIRCRAFT REPAIRED', 2); GameAudio.confirm(); }
+    if ((s.wingLost || s.finLost || s.canardLost || s.leak || s.engDead[0] || s.engDead[1] || s.canopyBroken || s.belly || s.engFire[0] || s.engFire[1]) && s.hull >= spec.hull - 0.5) { s.engDead = [false, false]; s.engFire = [0, 0]; s.ext = 2; s.canopyBroken = false; s.belly = false; s.leak = 0; s.wingLost = 0; s.wingT = 0; s.finLost = 0; s.canardLost = 0; for (const k in s.gone) if (k.startsWith('wing') || k.startsWith('fins') || k.startsWith('canards') || k === 'canopy') delete s.gone[k]; say('AIRCRAFT REPAIRED', 2); GameAudio.confirm(); }
   }
   return false;
 }
@@ -2691,14 +2717,16 @@ function damageRandomPart() {
   if (!s.canardLost && has('canards')) opts.push('canard');
   if (!(s.engDead[0] && s.engDead[1])) opts.push('engine', 'engine');
   if (!s.leak) opts.push('tank', 'tank');
+  if (!s.canopyBroken && has('canopy')) opts.push('canopy');
   if (!opts.length) return false;
   const k = opts[Math.floor(Math.random() * opts.length)], side = Math.random() < 0.5 ? -1 : 1;
   if (k === 'wing') return loseWing(side);
   if (k === 'engine') {
-    const alive = [0, 1].filter(i => !s.engDead[i]), i = alive[Math.floor(Math.random() * alive.length)]; s.engDead[i] = true; s.shake = 1; s.camShake = Math.max(s.camShake || 0, 0.8);
+    const alive = [0, 1].filter(i => !s.engDead[i]), i = alive[Math.floor(Math.random() * alive.length)]; s.engDead[i] = true; if (Math.random() < 0.6) { s.engFire[i] = 0.001; speak('Engine fire', 'efire', 3); } s.shake = 1; s.camShake = Math.max(s.camShake || 0, 0.8);
     say(s.engDead[0] && s.engDead[1] ? 'BOTH ENGINES DESTROYED!' : (i === 0 ? 'LEFT' : 'RIGHT') + ' ENGINE DESTROYED!', 3); GameAudio.error(); return true;
   }
-  if (k === 'tank') { s.leak = 1; s.shake = 0.8; say('FUEL TANK HIT - LEAKING!  ROLL INVERTED TO STOP IT', 3.5); GameAudio.error(); return true; }
+  if (k === 'canopy') { breakGroup(['canopy']); s.canopyBroken = true; s.shake = 1; say('CANOPY SHATTERED!', 3); GameAudio.error(); return true; }
+  if (k === 'tank') { s.leak = 1; speak('Fuel leak', 'leak', 6); s.shake = 0.8; say('FUEL TANK HIT - LEAKING!  ROLL INVERTED TO STOP IT', 3.5); GameAudio.error(); return true; }
   if (k === 'fin') { if (!breakGroup(['fins'], side)) return false; s.finLost = side; say('TAIL FIN LOST!', 3); GameAudio.error(); return true; }
   if (!breakGroup(['canards'], side)) return false; s.canardLost = side; say('CANARD LOST - NOSE HEAVY!', 3); GameAudio.error(); return true;
 }
@@ -2708,6 +2736,68 @@ function hitMe(owner) {
   const s = sim; if (s.dying || s.dead) return; s.shake = 1; explodeAt(s.pos, false); say('HIT!', 1.5);
   if (damageRandomPart()) return;
   s.hull -= 35; if (s.hull <= 0) { s.hull = 0; MP.lastBy = owner; GameAudio.boom(); startDying(); }
+}
+/* ---------- engine fire, ejection + parachute, ground fires ---------- */
+function useExtinguisher() {
+  const s = sim; if (!s || s.dead || s.dying || s.ejected || G.status !== 'PLAYING') return;
+  if (!(s.engFire[0] || s.engFire[1])) { GameAudio.error(); say('NO FIRE', 1.2); return; }
+  if (s.ext <= 0) { GameAudio.error(); say('EXTINGUISHER EMPTY', 2); return; }
+  s.ext--; s.engFire = [0, 0]; GameAudio.confirm(); say('FIRE OUT  (' + s.ext + ' LEFT)', 2); speak('Fire out', 'fireout', 3);
+}
+function stepEngineFire(dt) {
+  const s = sim; if (s.ejected || s.dying || s.dead) return;
+  for (let i = 0; i < 2; i++) if (s.engFire[i]) {
+    s.engFire[i] += dt; const np = vadd(s.pos, qrot(s.quat, [(i === 0 ? -1 : 1) * 0.62, 2.1, 9.8]));
+    emit(true, 1, np[0], np[1], np[2], s.vel[0] * 0.7, 1 + Math.random() * 2, s.vel[2] * 0.7, 1.6, 2, 0.45, 1.6, 0.5 + Math.random() * 0.3, 0.1, 0.9, 0.5);
+    if (s.engFire[i] > 16) { s.engFire = [0, 0]; MP.lastBy = ''; say('ENGINE FIRE - EXPLOSION!', 3); GameAudio.boom(); startDying(); return; }
+  }
+  if ((s.engFire[0] || s.engFire[1]) && s.engFire[0] + s.engFire[1] > 0) { s.fireMsgT = (s.fireMsgT || 0) - dt; if (s.fireMsgT <= 0) { s.fireMsgT = 4; speak('Engine fire', 'efire', 4); } }
+}
+function tryEject() {
+  const s = sim; if (!s || s.dead || s.ejected || G.status !== 'PLAYING') return;
+  if (s.dying && s.dyT > 4) return;
+  if (s.onGround && vlen(s.vel) < 25) { GameAudio.error(); say('CANNOT EJECT ON THE GROUND', 1.5); return; }
+  const now = performance.now();
+  if (now - (s.ejArm || 0) > 1800) { s.ejArm = now; say('PRESS EJECT AGAIN TO CONFIRM', 1.8); speak('Eject? Press again', 'ejask', 1.5); return; }
+  s.ejected = true; s.dying = false; s.dyQ = []; s.chute = false; s.ejT = 0; s.cam = 'CHASE'; s.engineOn = false; s.starting = false; s.ab = false; GameAudio.silence();
+  const names = SC.jetModel.parts.map(p => p.name).filter(n => n !== 'pilot' && n !== 'canopy' && !s.gone[n]);
+  if (!s.gone.canopy) shedGroup(['canopy']); shedGroup(names, true);
+  s.vel = vadd(vscale(s.vel, 0.7), vscale(qrot(s.quat, Y), 18)); s.angV = [(Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3];
+  explodeAt(s.pos, false); GameAudio.boom(); s.shake = 1; say('EJECTED!', 2.5); speak('Ejected', 'ejected', 3);
+}
+function ejectStep(dt) {
+  const s = sim; s.ejT += dt;
+  const gh = groundH(s.pos[0], s.pos[2]), agl = s.pos[1] - gh;
+  if (!s.chute && s.ejT > 1.5 && !s.chuteFail) { if (agl > 45) { s.chute = true; GameAudio.confirm(); say('PARACHUTE OPEN', 2.5); speak('Parachute open', 'chute', 3); } else { s.chuteFail = true; say('TOO LOW - NO PARACHUTE!', 3); } }
+  if (s.chute) {
+    s.vel[0] *= 1 - 1.1 * dt; s.vel[2] *= 1 - 1.1 * dt; s.vel[1] = lerp(s.vel[1], -6, Math.min(1, dt * 2.5));
+    s.vel[0] += (IN.ax || 0) * 4 * dt + (IN.keys.right ? 4 * dt : 0) - (IN.keys.left ? 4 * dt : 0); // gentle steering with stick / arrow keys
+    const yaw = Math.atan2(-s.vel[0], -s.vel[2]); s.quat = nlerpQ(s.quat, qFromEulerYXZ([0, yaw, 0]), Math.min(1, dt * 2));
+    for (let i = 0; i < 14; i++) { const a = i / 14 * TAU, o = qrot(s.quat, [Math.cos(a) * 3.2, 6 + Math.sin(a * 2) * 0.4, Math.sin(a) * 3.2]); emit(false, 0, s.pos[0] + o[0], s.pos[1] + o[1], s.pos[2] + o[2], 0, 0, 0, 1.3, 0, 0.07, i % 2 ? 0.95 : 0.9, i % 2 ? 0.45 : 0.95, i % 2 ? 0.1 : 0.9, 0.95, 0); }
+  } else {
+    s.vel[1] += CFG.gravity * dt; s.vel = vscale(s.vel, 1 - 0.2 * dt);
+    const w = s.angV; s.quat = qnorm(qmul(qmul(qmul(s.quat, qaxis(X, w[0] * dt)), qaxis(Y, w[1] * dt)), qaxis(Zv, w[2] * dt)));
+  }
+  s.pos = vadd(s.pos, vscale(s.vel, dt)); stepDebris(dt); s.shake = Math.max(0, s.shake - dt * 1.2);
+  const g2 = groundH(s.pos[0], s.pos[2]);
+  if (s.pos[1] <= g2 + 0.9 && s.ejT > 0.5) {
+    const water = g2 <= 0.1, safe = s.chute && -s.vel[1] < 11;
+    if (water) { splash(s.pos, 0.8); GameAudio.thud(); } else { GameAudio.thud(); if (!safe) explodeAt(s.pos, false); }
+    say(safe ? 'PILOT SAFE' : 'PILOT LOST', 3); if (safe) { speak('Pilot safe', 'safe', 3); addScore(150); }
+    s.ejected = false; s.dead = true; s.hull = 0;
+    if (MP.active && !MP.over) onLocalDeath(MP.lastBy || null); else { GameAudio.defeat && GameAudio.defeat(); endGame('GAME_OVER', true); }
+    return;
+  }
+  combatStep(dt, true);
+}
+function stepFires(dt) {
+  for (let i = CB.fires.length - 1; i >= 0; i--) {
+    const f = CB.fires[i]; f.t += dt; if (f.t > f.life) { CB.fires.splice(i, 1); continue; }
+    if (Math.hypot(R.camPos[0] - f.pos[0], R.camPos[2] - f.pos[2]) > 7000) continue;
+    const k = 1 - f.t / f.life, y = groundH(f.pos[0], f.pos[2]) + 0.5;
+    for (let n = 0; n < 2; n++) emit(true, 1, f.pos[0] + (Math.random() - 0.5) * f.r, y, f.pos[2] + (Math.random() - 0.5) * f.r, 0, 3 + Math.random() * 6 * k, 0, 2.4 * (0.5 + k), 3, 0.7 + Math.random() * 0.5, 1.5, 0.55, 0.12, 0.8, 0.5);
+    if (Math.random() < 0.6) emit(false, 0, f.pos[0] + (Math.random() - 0.5) * f.r, y + 2, f.pos[2] + (Math.random() - 0.5) * f.r, (Math.random() - 0.5) * 2, 7 + Math.random() * 6, (Math.random() - 0.5) * 2, 6, 9, 5 + Math.random() * 3, 0.07, 0.07, 0.07, 0.55 * (0.4 + k), 0.2);
+  }
 }
 /* ---------- bombs: dropped from the belly, fall with the jet's speed, explode on the ground / water ---------- */
 function spawnBomb(owner, p, v, id, advance) {
@@ -2731,6 +2821,7 @@ function bombBoom(b) {
   else {
     for (let i = 0; i < 46; i++) { const a = (i / 46) * TAU, v = 30 + Math.random() * 20; emit(false, 0, p[0], at[1], p[2], Math.cos(a) * v, 1 + Math.random() * 3, Math.sin(a) * v, 5, 14, 2.4, 0.35, 0.3, 0.25, 0.55, 1.2); } // dust shockwave ring
     for (let i = 0; i < 24; i++) emit(true, 1, p[0] + (Math.random() - 0.5) * 10, at[1] + Math.random() * 4, p[2] + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 6, 4 + Math.random() * 10, (Math.random() - 0.5) * 6, 5, 6, 2.5 + Math.random() * 2, 1.4, 0.55, 0.12, 0.8, 0.5); // lingering fire
+    CB.fires.push({ pos: [p[0], 0, p[2]], t: 0, life: 45 + Math.random() * 25, r: 26 }); if (CB.fires.length > 7) CB.fires.shift();
     for (let i = 0; i < 14; i++) emit(false, 0, p[0], at[1], p[2], (Math.random() - 0.5) * 10, 10 + Math.random() * 14, (Math.random() - 0.5) * 10, 7, 10, 6 + Math.random() * 3, 0.06, 0.06, 0.06, 0.7, 0.3); // black smoke column
   }
   const dc = Math.hypot(R.camPos[0] - p[0], R.camPos[1] - p[1], R.camPos[2] - p[2]); if (dc < 3500) { GameAudio.boom(); sim.camShake = Math.max(sim.camShake || 0, clamp(1.2 - dc / 1800, 0, 1)); }
@@ -2770,7 +2861,7 @@ function stepMissiles(dt) {
       if (who === 'me') hitMe(m.owner); else if (who && who.ai && m.owner === MP.myId) killDrone(who);
     }
   }
-  if (CB.warnMsl) { CB.warnT -= dt; if (CB.warnT <= 0) { CB.warnT = 0.8; GameAudio.error(); } }
+  if (CB.warnMsl) { CB.warnT -= dt; if (CB.warnT <= 0) { CB.warnT = 0.8; GameAudio.error(); speak('Missile', 'msl', 3); } }
 }
 /* ---------- NPC switches (+ announcement to everyone through Domito) ---------- */
 const who = () => (window.__skyName || (window.__skyNet && window.__skyNet.name) || 'یک بازیکن');
@@ -2842,7 +2933,7 @@ function stepRemote(dt) {
 }
 function mpSend(dt) {
   MP.sendT -= dt; if (MP.sendT > 0) return; MP.sendT = 0.11; const s = sim, q = s.quat;
-  MP.net.set('players/' + MP.myId, { nm: MP.net.name || 'PILOT', ready: true, x: +s.pos[0].toFixed(1), y: +s.pos[1].toFixed(1), z: +s.pos[2].toFixed(1), qx: +q[0].toFixed(4), qy: +q[1].toFixed(4), qz: +q[2].toFixed(4), qw: +q[3].toFixed(4), vx: +s.vel[0].toFixed(1), vy: +s.vel[1].toFixed(1), vz: +s.vel[2].toFixed(1), r: +s.rpm.toFixed(2), a: s.ab ? 1 : 0, g: +s.gear.toFixed(2), h: Math.round(s.hull), k: MP.kills, d: MP.deaths, by: MP.lastBy || '', dead: s.dead ? 1 : 0 }).catch(e => MP.net.fail && MP.net.fail(e));
+  MP.net.set('players/' + MP.myId, { nm: MP.net.name || 'PILOT', ready: true, x: +s.pos[0].toFixed(1), y: +s.pos[1].toFixed(1), z: +s.pos[2].toFixed(1), qx: +q[0].toFixed(4), qy: +q[1].toFixed(4), qz: +q[2].toFixed(4), qw: +q[3].toFixed(4), vx: +s.vel[0].toFixed(1), vy: +s.vel[1].toFixed(1), vz: +s.vel[2].toFixed(1), r: +s.rpm.toFixed(2), a: s.ab ? 1 : 0, g: +s.gear.toFixed(2), h: Math.round(s.hull), k: MP.kills, d: MP.deaths, by: MP.lastBy || '', dead: (s.dead || s.ejected) ? 1 : 0 }).catch(e => MP.net.fail && MP.net.fail(e));
 }
 function onLocalDeath(by) {
   const s = sim; if (s.dead) return; s.dead = true; s.hull = 0; MP.deaths++; MP.lastBy = by || ''; CB.deadT = 3.5; GameAudio.boom(); explodeAt(s.pos, true); GameAudio.silence(); s.engineOn = false;
@@ -2851,7 +2942,7 @@ function onLocalDeath(by) {
 function respawnPvp() {
   const s = sim, idx = Math.max(0, MP.order.indexOf(MP.myId)), a = idx / Math.max(2, MP.order.length) * TAU + Math.random() * 0.4, cx = 0, cz = -1500, p = [cx + Math.cos(a) * 1800, 800, cz + Math.sin(a) * 1800], yaw = Math.atan2(-(cx - p[0]) * -1, -(cz - p[2]) * -1);
   const f = vnorm([cx - p[0], 0, cz - p[2]]), q = qFromEulerYXZ([0, Math.atan2(-f[0], -f[2]), 0]);
-  Object.assign(s, { pos: p, vel: vscale(f, 160), quat: q, dead: false, dying: false, wingLost: 0, wingT: 0, finLost: 0, canardLost: 0, engDead: [false, false], leak: 0, gone: {}, debris: [], dyQ: [], inWater: false, hull: specNow.hull, fuel: 100, heat: 0, ingest: 0, waterT: 0, engineOn: true, starting: false, rpm: 0.7, throttle: 0.75, ab: false, gearDown: false, gear: 0, onGround: false, hasLeft: true, shake: 0 });
+  Object.assign(s, { pos: p, vel: vscale(f, 160), quat: q, dead: false, dying: false, wingLost: 0, wingT: 0, finLost: 0, canardLost: 0, engDead: [false, false], leak: 0, engFire: [0, 0], ext: 2, canopyBroken: false, belly: false, ejected: false, chute: false, chuteFail: false, ejT: 0, gf: 1, pvel: null, gearHold: 0, ejArm: 0, gone: {}, debris: [], dyQ: [], inWater: false, hull: specNow.hull, fuel: 100, heat: 0, ingest: 0, waterT: 0, engineOn: true, starting: false, rpm: 0.7, throttle: 0.75, ab: false, gearDown: false, gear: 0, onGround: false, hasLeft: true, shake: 0 });
   CB.ammo = CB.maxAmmo; MP.lastBy = ''; camS.pos = vadd(p, [0, 5, 19]);
 }
 /* ---------- progressive breakup ---------- */
@@ -2865,7 +2956,7 @@ function startDying() {
   q.push(['fuselage']); q.push(['pilot']); s.dyQ = q;
   CB.lockId = null; CB.lockOK = false;
 }
-function shedGroup(g) {
+function shedGroup(g, quiet) {
   const s = sim;
   for (const name of g) {
     const part = SC.jetModel.parts.find(p => p.name === name); if (!part || s.gone[name]) continue;
@@ -2874,6 +2965,7 @@ function shedGroup(g) {
     s.debris.push({ name, pos: wp, quat: s.quat.slice(), vel: v, axis: vnorm([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]), rate: 2 + Math.random() * 7, age: 0 });
     s.gone[name] = true;
     const big = name.startsWith('wing') || name === 'fuselage' || name === 'pilot';
+    if (quiet) continue;
     if (s.inWater) splash(wp, big ? 1 : 0.6); else explodeAt(wp, big);
     if (big) GameAudio.boom(); else GameAudio.thud(); s.shake = Math.max(s.shake, big ? 0.9 : 0.5);
   }
@@ -2921,7 +3013,7 @@ function deadStep(dt) {
 function combatStep(dt, dead) {
   const s = sim; CB.fireCd = Math.max(0, CB.fireCd - dt); if (CB.msgT > 0) CB.msgT -= dt;
   if (!dead) stepLock(dt); else { CB.lockId = null; CB.lockOK = false; }
-  stepDrones(dt); stepRemote(dt); stepMissiles(dt); stepBombs(dt);
+  stepDrones(dt); stepRemote(dt); stepMissiles(dt); stepBombs(dt); stepFires(dt);
   if (MP.active) {
     mpSend(dt);
     if (!MP.over) {
@@ -2963,13 +3055,22 @@ function drawCombatHUD(c, S, col) {
   // warnings
   c.font = `bold ${22 * S}px monospace`; c.textBaseline = 'middle';
   const blink = Math.floor(R.time * 4) % 2 === 0;
+  c.save(); { // G-force vision effects + shattered canopy + status
+    const gf = s.gf || 1;
+    if (gf > 5 || gf < -1.5) { const a = gf > 5 ? clamp((gf - 5) / 3, 0, 0.92) : clamp((-1.5 - gf) / 2, 0, 0.6), rg = c.createRadialGradient(hudW / 2, hudH / 2, hudH * (0.55 - a * 0.45), hudW / 2, hudH / 2, hudH * 0.95); rg.addColorStop(0, gf > 5 ? 'rgba(0,0,0,0)' : 'rgba(120,0,0,0)'); rg.addColorStop(1, gf > 5 ? `rgba(0,0,0,${a})` : `rgba(140,0,0,${a})`); c.fillStyle = rg; c.fillRect(0, 0, hudW, hudH); if (gf > 7.5 && blink) { c.fillStyle = '#fca5a5'; c.font = `bold ${16 * S}px monospace`; c.textAlign = 'center'; c.fillText('G-LOC WARNING', hudW / 2, hudH * 0.3); } }
+    if (s.canopyBroken && !s.ejected) { c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1.2 * S; c.beginPath(); for (let i = 0; i < 9; i++) { const a = 0.15 + i * 0.16, l = hudH * (0.35 + (i % 3) * 0.18); c.moveTo(hudW * 0.82, hudH * 0.12); c.lineTo(hudW * 0.82 - Math.cos(a) * l, hudH * 0.12 + Math.sin(a) * l); } c.stroke(); const sp = clamp(vlen(s.vel) / 300, 0, 1.2); c.strokeStyle = 'rgba(255,255,255,0.10)'; c.beginPath(); for (let i = 0; i < 10; i++) { const x = (Math.sin(R.time * 13 + i * 7.1) * 0.5 + 0.5) * hudW, y0 = ((R.time * 2.3 + i * 0.37) % 1) * hudH; c.moveTo(x, y0); c.lineTo(x, y0 + 30 * S * sp); } c.stroke(); }
+    if (!s.ejected && !s.dying && !s.dead) { c.fillStyle = Math.abs(gf) > 6 ? '#f87171' : '#a7f3d0'; c.font = `bold ${11 * S}px monospace`; c.textAlign = 'left'; c.fillText('G ' + gf.toFixed(1), 14 * S, hudH - 14 * S); }
+    if (s.engFire[0] || s.engFire[1]) { c.fillStyle = blink ? '#ef4444' : '#fde68a'; c.font = `bold ${15 * S}px monospace`; c.textAlign = 'center'; c.fillText('ENGINE FIRE - PRESS EXT (' + Math.max(0, 16 - Math.max(s.engFire[0], s.engFire[1])).toFixed(0) + 's)  EXT x' + s.ext, hudW / 2, hudH * 0.22); }
+    if (s.ejected) { c.fillStyle = '#7dd3fc'; c.font = `bold ${14 * S}px monospace`; c.textAlign = 'center'; c.fillText(s.chute ? 'PARACHUTE - STEER WITH STICK' : (s.chuteFail ? 'NO PARACHUTE' : 'EJECTED...'), hudW / 2, hudH * 0.2); }
+  } c.restore();
   if (t.warnMsl && blink) { c.fillStyle = '#ef4444'; c.fillText('MISSILE  MISSILE', cx, cy - 150 * S); }
   if (s.dying) { /* breakup overlay only */ } else if (t.flame) { c.fillStyle = '#fb923c'; c.font = `bold ${17 * S}px monospace`; c.fillText('ENGINE OUT — ' + t.flame, cx, cy - 135 * S - (t.warnMsl ? 26 * S : 0)); if (!s.engineOn && t.heat < 0.55) { c.font = `bold ${12 * S}px monospace`; c.fillStyle = '#fde68a'; c.fillText('GLIDING — PRESS ENG TO RELIGHT', cx, cy - 112 * S - (t.warnMsl ? 26 * S : 0)); } }
   else if (!s.engineOn && !s.starting && !s.onGround) { c.fillStyle = '#fb923c'; c.font = `bold ${14 * S}px monospace`; c.fillText('NO ENGINE — GLIDING' + (t.heat > 0.55 ? '  (COOLING ' + Math.round(t.heat * 100) + '%)' : ''), cx, cy - 135 * S); }
   if (s.waterT > 0.05 && blink) { c.fillStyle = '#22d3ee'; c.font = `bold ${20 * S}px monospace`; c.fillText('WING IN WATER! PULL UP', cx, cy + 150 * S); }
   else if (s.ingest > 0.25 && blink) { c.fillStyle = '#22d3ee'; c.font = `bold ${15 * S}px monospace`; c.fillText('ENGINE INGESTING WATER', cx, cy + 150 * S); }
+  if (s.belly) { c.fillStyle = '#fbbf24'; c.font = `bold ${12 * S}px monospace`; c.fillText('GEAR UP - BELLY LANDED', cx, cy + 206 * S); }
   if (s.engDead[0] || s.engDead[1] || s.leak) { c.font = `bold ${12 * S}px monospace`; c.fillStyle = blink ? '#fb923c' : '#fde68a'; c.fillText((s.engDead[0] ? 'ENG L X  ' : '') + (s.engDead[1] ? 'ENG R X  ' : '') + (s.leak ? 'FUEL LEAK - ROLL INVERTED' : ''), cx, cy + 190 * S); }
-  if (s.fuel < 15 && s.fuel > 0 && blink) { c.fillStyle = '#f43f5e'; c.font = `bold ${14 * S}px monospace`; c.fillText('LOW FUEL', cx, cy + 170 * S); }
+  if (s.fuel < 15 && s.fuel > 0 && blink) { speak('Low fuel', 'lowfuel', 20); c.fillStyle = '#f43f5e'; c.font = `bold ${14 * S}px monospace`; c.fillText('LOW FUEL', cx, cy + 170 * S); }
   if (t.msg) { c.fillStyle = '#fde047'; c.font = `bold ${20 * S}px monospace`; c.fillText(t.msg, cx, cy + 96 * S); }
   if (s.dying) { c.fillStyle = 'rgba(60,0,0,.22)'; c.fillRect(0, 0, hudW, hudH); c.fillStyle = Math.floor(R.time * 5) % 2 ? '#ef4444' : '#fecaca'; c.font = `bold ${24 * S}px monospace`; c.fillText('CRITICAL DAMAGE — AIRFRAME BREAKING UP', cx, cy - 60 * S); }
   if (s.dead) { c.fillStyle = 'rgba(80,0,0,.35)'; c.fillRect(0, 0, hudW, hudH); c.fillStyle = '#fecaca'; c.font = `bold ${32 * S}px monospace`; c.fillText('DESTROYED', cx, cy - 20 * S); c.font = `bold ${15 * S}px monospace`; c.fillText('RESPAWN IN ' + Math.max(0, Math.ceil(CB.deadT)), cx, cy + 20 * S); }
@@ -3026,6 +3127,7 @@ function menuBody() {
    <div class="row"><label>کنترل لمسی</label>${seg('touch', [['0', 'خودکار'], ['1', 'همیشه']], prefs.forceTouch ? 1 : 0)}</div>
    <div class="row"><label>صدا / موسیقی</label>${seg('snd', [['both', 'هر دو'], ['sfx', 'فقط افکت'], ['none', 'بی‌صدا']], prefs.sfxMute ? 'none' : prefs.musMute ? 'sfx' : 'both')}</div>
    <div class="row"><label>جت‌های NPC</label>${seg('npc', [['1', 'باشه'], ['0', 'نباشه']], prefs.npc !== false ? 1 : 0)}</div>
+   <div class="row"><label>هشدار صوتی</label>${seg('voice', [['1', 'روشن'], ['0', 'خاموش']], prefs.voice !== false ? 1 : 0)}</div>
    <div class="row"><label>NPC موشک بزنه</label>${seg('npcfire', [['1', 'بزنه'], ['0', 'نزنه']], prefs.npcFire !== false ? 1 : 0)}</div>
    <div class="row"><label>نمایش FPS</label>${seg('fps', [['0', 'خاموش'], ['1', 'روشن']], prefs.showFps ? 1 : 0)}</div>`;
   return STAT_ROWS().map(r => `<div class="stat"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('') + `<div style="margin-top:12px;font-size:11px;color:#8fb5d0;line-height:1.9;direction:rtl">کیبورد: W/S/A/D یا فلش‌ها = کنترل · Q/E = یاو · Shift/Ctrl = گاز · Space = پس‌سوز · B = ترمز · G = ارابه · P = موتور · C = دوربین · Esc = توقف</div>`;
@@ -3040,7 +3142,7 @@ UI.showMenu = () => {
     mp.querySelectorAll('[data-mode]').forEach(c => c.onclick = () => { prefs.mode = c.dataset.mode; GameAudio.click(); savePrefs(); fill(); });
     mp.querySelectorAll('[data-air]').forEach(c => c.onclick = () => { prefs.aircraft = +c.dataset.air; GameAudio.click(); savePrefs(); fill(); setJetModel(AIRCRAFT[prefs.aircraft]); });
     mp.querySelectorAll('[data-r]').forEach(r => r.oninput = () => { prefs.sens = +r.value; savePrefs(); });
-    bindSeg(mp, (k, v) => { if (k === 'weather') ENV.weather = prefs.weather = v; else if (k === 'time') ENV.time = prefs.time = v; else if (k === 'preset') applyPreset(v); else if (k === 'chunk') setChunkMode(v); else if (k === 'invert') prefs.invert = v === '1'; else if (k === 'touch') prefs.forceTouch = v === '1'; else if (k === 'fps') prefs.showFps = v === '1'; else if (k === 'npc') setNpc(v === '1'); else if (k === 'npcfire') setNpcFire(v === '1'); else if (k === 'snd') { prefs.sfxMute = v === 'none'; prefs.musMute = v !== 'both'; GameAudio.setMute(prefs.sfxMute, prefs.musMute); } savePrefs(); });
+    bindSeg(mp, (k, v) => { if (k === 'weather') ENV.weather = prefs.weather = v; else if (k === 'time') ENV.time = prefs.time = v; else if (k === 'preset') applyPreset(v); else if (k === 'chunk') setChunkMode(v); else if (k === 'invert') prefs.invert = v === '1'; else if (k === 'touch') prefs.forceTouch = v === '1'; else if (k === 'fps') prefs.showFps = v === '1'; else if (k === 'voice') prefs.voice = v === '1'; else if (k === 'npc') setNpc(v === '1'); else if (k === 'npcfire') setNpcFire(v === '1'); else if (k === 'snd') { prefs.sfxMute = v === 'none'; prefs.musMute = v !== 'both'; GameAudio.setMute(prefs.sfxMute, prefs.musMute); } savePrefs(); });
   };
   fill();
   menuEl.querySelectorAll('[data-t]').forEach(t => t.onclick = () => { menuTab = t.dataset.t; menuEl.querySelectorAll('.tab').forEach(x => x.classList.toggle('act', x === t)); GameAudio.click(); fill(); });
@@ -3106,7 +3208,7 @@ function showTouch() {
    <div class="tb" id="yl" style="left:max(170px,calc(env(safe-area-inset-left) + 170px));bottom:20px">◀<small>YAW</small></div><div class="tb" id="yr" style="left:max(230px,calc(env(safe-area-inset-left) + 230px));bottom:20px">▶<small>YAW</small></div>
    <div class="thr" id="th"><div class="lbl">THROTTLE</div><div class="fill"></div><div class="pct">0%</div></div>
    <div class="tb" id="bg2" style="right:98px;bottom:14px">GEAR</div><div class="tb" id="be" style="right:98px;bottom:72px">ENG</div><div class="tb" id="bcm" style="right:98px;bottom:130px">CAM</div>
-   <div class="tb red" id="bm" style="right:156px;bottom:130px">MSL</div><div class="tb amber" id="bx" style="right:214px;bottom:130px">BMB</div><div class="tb" id="bb" style="right:156px;bottom:14px">BRK</div><div class="tb amber" id="ba" style="right:156px;bottom:72px">AB</div></div>`);
+   <div class="tb red" id="bm" style="right:156px;bottom:130px">MSL</div><div class="tb amber" id="bx" style="right:214px;bottom:130px">BMB</div><div class="tb amber" id="bxt" style="right:214px;bottom:72px">EXT</div><div class="tb red" id="bej" style="right:214px;bottom:14px">EJECT</div><div class="tb" id="bb" style="right:156px;bottom:14px">BRK</div><div class="tb amber" id="ba" style="right:156px;bottom:72px">AB</div></div>`);
   ui.appendChild(tc);
   const st = tc.querySelector('#st'), knob = st.querySelector('.knob'); let sp = null;
   const stickMove = (e) => { const [x, y] = P(e), cx = st.offsetLeft + 64, cy = st.offsetTop + 64; let dx = x - cx, dy = y - cy; const d = Math.hypot(dx, dy), m = 56; if (d > m) { dx *= m / d; dy *= m / d; } IN.ax = dx / m; IN.ay = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`; };
@@ -3116,7 +3218,7 @@ function showTouch() {
   const hold = (id, on, off) => { const b = tc.querySelector(id); b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); b.classList.add('dn'); on(); }); const u = () => { b.classList.remove('dn'); off && off(); }; b.addEventListener('pointerup', u); b.addEventListener('pointercancel', u); };
   hold('#yl', () => IN.yawL = true, () => IN.yawL = false); hold('#yr', () => IN.yawR = true, () => IN.yawR = false);
   hold('#bb', () => IN.brake = true, () => IN.brake = false); hold('#ba', () => IN.ab = true, () => IN.ab = false);
-  hold('#bm', () => IN.pressed.fire = true); hold('#bx', () => IN.pressed.bomb = true); hold('#bg2', () => IN.pressed.gear = true); hold('#be', () => IN.pressed.eng = true); hold('#bcm', () => IN.pressed.cam = true);
+  hold('#bm', () => IN.pressed.fire = true); hold('#bx', () => IN.pressed.bomb = true); hold('#bxt', () => IN.pressed.ext = true); hold('#bej', () => IN.pressed.eject = true); hold('#bg2', () => IN.pressed.gear = true); hold('#be', () => IN.pressed.eng = true); hold('#bcm', () => IN.pressed.cam = true);
   const th = tc.querySelector('#th'); let tp = null;
   const thMove = e => { const [, y] = P(e); const v = 1 - (y - th.offsetTop) / th.offsetHeight; IN.touchThr = clamp(v, 0, 1); };
   th.addEventListener('pointerdown', e => { tp = e.pointerId; th.setPointerCapture(tp); thMove(e); }); th.addEventListener('pointermove', e => { if (e.pointerId === tp) thMove(e); });
@@ -3260,7 +3362,7 @@ function frame(tms) {
     featureUpdate([0, 0, 0], W.mode === 'chunked');
     UI.loading('اتصال به دومیتو…', 1); const net = await netP; window.__skyNet = net; if (net && net.mode === 'room') { MP.active = true; MP.net = net; MP.myId = net.uid; prefs.mode = 'pvp'; }
     UI.loadDone(); UI.showMenu(); requestAnimationFrame(t => { last = t; frame(t); });
-    if (location.hash === '#dbg') window.__T = { sim: () => sim, CB, MP, G, TEL: () => TEL, IN };
+    if (location.hash === '#dbg') window.__T = { sim: () => sim, CB, MP, G, TEL: () => TEL, IN, UI, hitMe, dropBomb, tryEject, useExtinguisher, damageRandomPart, setNpc, setNpcFire, stepSim };
     window.__done = true;
   } catch (e) { window.__err = e.message + '\n' + e.stack; console.error(e.message, e.stack); const d = document.getElementById('dbg'); if (d) { d.style.display = 'block'; d.textContent = 'ERROR: ' + e.message; } UI.loading('خطا: ' + e.message, 0); }
 })();
