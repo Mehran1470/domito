@@ -366,13 +366,20 @@ async function boot() {
     notifyNew(allItems(), live);
   }
 
+  // «{name}» در متن پیام با اسم خودِ گیرنده عوض می‌شود (هر کاربر اسم خودش را می‌بیند)؛ اگر فرستنده خود گیرنده باشد، سلام اول حذف می‌شود
+  function personalize(text, by) {
+    let t = String(text || "");
+    if (by && by === me) t = t.replace(/^\{name\}[،,]\s*/, "");
+    return t.replace(/\{name\}/g, me);
+  }
+
   // ---------- منابع داده ----------
   onValue(ref(db, "announcements"), snap => {
     const v = snap.val() || {};
     sources.announce = Object.entries(v).filter(([k, a]) => a && (a.to === "all" || a.to === me || a.by === me))
       .map(([k, a]) => ({
         id: "a_" + k, key: k, icon: a.to === "all" ? "📣" : "✉️", title: a.title || "پیام",
-        body: a.body || "", at: Number(a.at) || 0, to: a.to, by: a.by
+        body: personalize(a.body || "", a.by), at: Number(a.at) || 0, to: a.to, by: a.by
       })).sort((x, y) => y.at - x.at).slice(0, 60);
     refresh(!first.announce); first.announce = false;
   }, e => console.warn("announcements:", e && e.message));

@@ -2719,11 +2719,11 @@ function setNpc(on) {
   prefs.npc = on; savePrefs();
   if (!on) { CB.enemies = CB.enemies.filter(e => !e.ai); CB.missiles = CB.missiles.filter(m => !String(m.owner).startsWith('d')); CB.lockId = null; CB.lockOK = false; }
   else if (modeInfo && modeInfo.id === 'dogfight' && sim && !CB.enemies.some(e => e.ai)) for (let i = 0; i < 3; i++) spawnDrone(i);
-  const t = who() + ' جت‌های NPC را ' + (on ? 'روشن' : 'خاموش') + ' کرد'; notify(t); announceAll(t);
+  const t = who() + ' جت‌های NPC را ' + (on ? 'روشن' : 'خاموش') + ' کرد'; notify(t); announceAll('{name}، ' + t);
 }
 function setNpcFire(on) {
   prefs.npcFire = on; savePrefs();
-  const t = who() + (on ? ': جت‌های NPC حالا موشک می‌زنن' : ': جت‌های NPC دیگه موشک نمی‌زنن'); notify(t); announceAll(t);
+  const t = who() + (on ? ': جت‌های NPC حالا موشک می‌زنن' : ': جت‌های NPC دیگه موشک نمی‌زنن'); notify(t); announceAll('{name}، ' + t);
 }
 let annT = 0;
 function announceAll(body) { const now = Date.now(); if (now - annT < 8000 || !window.__skyAnnounce) return; annT = now; try { window.__skyAnnounce('دومیتو', body); } catch (_) {} }

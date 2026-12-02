@@ -38,9 +38,11 @@ self.addEventListener("push", e => e.waitUntil((async () => {
   } catch (err) {}
   if (!msgs.length) msgs = [{ id: "g_" + Date.now(), title: "دومیتو", body: "پیام تازه‌ای داری 🔔" }];
   const pend = (await kvGet("pending")) || [];
+  const myName = (await kvGet("name")) || "";
+  const fill = t => String(t || "").replace(/\{name\}/g, myName);
   for (const m of msgs.slice(-3)) {
-    await self.registration.showNotification(m.title || "دومیتو", {
-      body: m.body || "", tag: m.id, icon: "./logo.png", badge: "./badge.png", dir: "rtl", lang: "fa", vibrate: [120, 60, 120], data: { url: "./notifications.html" }
+    await self.registration.showNotification(fill(m.title) || "دومیتو", {
+      body: fill(m.body), tag: m.id, icon: "./logo.png", badge: "./badge.png", dir: "rtl", lang: "fa", vibrate: [120, 60, 120], data: { url: "./notifications.html" }
     });
     if (m.id && !String(m.id).startsWith("a_") && !String(m.id).startsWith("g_")) pend.unshift({ id: m.id, icon: m.icon || "🔔", title: m.title, body: m.body, at: m.at || Date.now() });
   }
