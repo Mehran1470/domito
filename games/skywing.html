@@ -2241,7 +2241,7 @@ const IN = { keys: {}, ax: 0, ay: 0, touchThr: null, ab: false, brake: false, ya
 const CFG = { thrust: 46, abMul: 1.55, lift: 0.0115, drag: 0.0014, stall: 52, sens: 1, gravity: -9.81, fov: 62, timeLimit: 150 };
 
 /* ---------- keyboard ---------- */
-const KEYMAP = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', q: 'yawL', e: 'yawR', Shift: 'thrUp', Control: 'thrDn', ' ': 'ab', b: 'brake', g: 'gear', p: 'eng', c: 'cam', Escape: 'esc', Enter: 'ok', f: 'fire' };
+const KEYMAP = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down', q: 'yawL', e: 'yawR', Shift: 'thrUp', Control: 'thrDn', ' ': 'ab', b: 'brake', g: 'gear', p: 'eng', c: 'cam', Escape: 'esc', Enter: 'ok', f: 'fire', x: 'bomb' };
 addEventListener('keydown', e => { const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (!k) return; if (!IN.keys[k]) IN.pressed[k] = true; IN.keys[k] = true; if (e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault(); });
 addEventListener('keyup', e => { const k = KEYMAP[e.key] || KEYMAP[e.key.toLowerCase()]; if (k) IN.keys[k] = false; });
 addEventListener('blur', () => { IN.keys = {}; IN.ax = IN.ay = 0; });
@@ -2284,7 +2284,7 @@ function endGame(status, force) {
 const Y = [0, 1, 0], X = [1, 0, 0], Zv = [0, 0, 1];
 function stepSim(dt) {
   const s = sim, spec = specNow, P = IN.pressed;
-  if (P.cam) toggleCam(); if (P.gear) toggleGear(); if (P.eng) toggleEngine(); if (P.esc) UI.pause(); if (P.fire) fireMissile(); IN.pressed = {};
+  if (P.cam) toggleCam(); if (P.gear) toggleGear(); if (P.eng) toggleEngine(); if (P.esc) UI.pause(); if (P.fire) fireMissile(); if (P.bomb) dropBomb(); IN.pressed = {};
   if (G.status !== 'PLAYING') return;
   if (s.dying) { dyingStep(dt); return; }
   if (s.dead) { deadStep(dt); return; }
@@ -2571,11 +2571,11 @@ function updateDbg() {
    missiles, drones, and room (2+ player) multiplayer sync
    ===================================================================== */
 const MP = { active: false, net: null, myId: 'me', over: false, started: false, sendT: 0, shotN: 0, seen: new Set(), players: {}, kills: 0, deaths: 0, k: {}, winKills: 5, order: [], names: {} };
-const CB = { enemies: [], missiles: [], ammo: 6, maxAmmo: 6, fireCd: 0, lockId: null, lockT: 0, lockOK: false, kills: 0, msg: '', msgT: 0, warnMsl: false, warnT: 0, deadT: 0, refT: 0, mid: 0 };
+const CB = { enemies: [], missiles: [], ammo: 6, maxAmmo: 6, fireCd: 0, lockId: null, lockT: 0, lockOK: false, kills: 0, msg: '', msgT: 0, warnMsl: false, warnT: 0, deadT: 0, refT: 0, mid: 0, bombs: [], bombAmmo: 4, maxBomb: 4, bombCd: 0, refB: 0 };
 const ENEMY_TINT = [1.0, 0.55, 0.5];
 
 function combatReset(modeId) {
-  CB.enemies = []; CB.missiles = []; CB.ammo = CB.maxAmmo; CB.fireCd = 0; CB.lockId = null; CB.lockT = 0; CB.lockOK = false; CB.kills = 0; CB.msg = ''; CB.warnMsl = false;
+  CB.enemies = []; CB.missiles = []; CB.bombs = []; CB.bombAmmo = CB.maxBomb; CB.bombCd = 0; CB.ammo = CB.maxAmmo; CB.fireCd = 0; CB.lockId = null; CB.lockT = 0; CB.lockOK = false; CB.kills = 0; CB.msg = ''; CB.warnMsl = false;
   if (modeId === 'dogfight' && prefs.npc !== false) for (let i = 0; i < 3; i++) spawnDrone(i);
   if (modeId === 'pvp') { MP.kills = 0; MP.deaths = 0; MP.over = false; for (const id in MP.players) { MP.players[id].alive = true; } }
 }
@@ -2623,6 +2623,7 @@ function engineStep(dt, speed, kts, gh) {
   if (s.onGround && s.onRunway && vlen(s.vel) < 4) {
     s.fuel = Math.min(100, s.fuel + 7 * dt); s.hull = Math.min(spec.hull, s.hull + 4 * dt); CB.refT += dt;
     if (CB.ammo < CB.maxAmmo && CB.refT > 1.2) { CB.ammo++; CB.refT = 0; GameAudio.click(); }
+    CB.refB += dt; if (CB.bombAmmo < CB.maxBomb && CB.refB > 1.6) { CB.bombAmmo++; CB.refB = 0; GameAudio.click(); }
     if ((s.wingLost || s.finLost || s.canardLost) && s.hull >= spec.hull - 0.5) { s.wingLost = 0; s.wingT = 0; s.finLost = 0; s.canardLost = 0; for (const k in s.gone) if (k.startsWith('wing') || k.startsWith('fins') || k.startsWith('canards')) delete s.gone[k]; say('AIRCRAFT REPAIRED', 2); GameAudio.confirm(); }
   }
   return false;
@@ -2684,9 +2685,49 @@ function damageRandomPart() {
   if (!breakGroup(['canards'], side)) return false; s.canardLost = side; say('CANARD LOST - NOSE HEAVY!', 3); GameAudio.error(); return true;
 }
 function hitMe(owner) {
-  const s = sim; if (s.dying) return; s.hull -= 30; s.shake = 1; explodeAt(s.pos, false); say('HIT!', 1.5);
-  if (s.hull <= 0) { s.hull = 0; MP.lastBy = owner; GameAudio.boom(); startDying(); }
-  else if (!damageRandomPart()) { s.hull -= 40; if (s.hull <= 0) { s.hull = 0; MP.lastBy = owner; GameAudio.boom(); startDying(); } }
+  // a missile (NPC or room player) never blows the jet up: it only tears one part off (wing / fin / canard).
+  // Only when nothing is left to tear off does a hit damage the hull.
+  const s = sim; if (s.dying || s.dead) return; s.shake = 1; explodeAt(s.pos, false); say('HIT!', 1.5);
+  if (damageRandomPart()) return;
+  s.hull -= 35; if (s.hull <= 0) { s.hull = 0; MP.lastBy = owner; GameAudio.boom(); startDying(); }
+}
+/* ---------- bombs: dropped from the belly, fall with the jet's speed, explode on the ground / water ---------- */
+function spawnBomb(owner, p, v, id, advance) {
+  const b = { id: id || (owner + '_b' + (CB.mid++)), owner, pos: p.slice(), vel: v.slice(), age: 0 };
+  if (advance) for (let t = 0; t < advance; t += 0.05) { b.vel[1] -= 9.81 * 0.05; b.pos = vadd(b.pos, vscale(b.vel, 0.05)); b.age += 0.05; }
+  CB.bombs.push(b); return b;
+}
+function dropBomb() {
+  const s = sim; if (!s || s.dead || s.dying || CB.bombCd > 0 || G.status !== 'PLAYING') return;
+  if (CB.bombAmmo <= 0) { GameAudio.error(); say('NO BOMBS', 1.5); return; }
+  if (s.onGround) { GameAudio.error(); say('TAKE OFF FIRST', 1.5); return; }
+  const p = vadd(s.pos, qrot(s.quat, [0, -1.8, 1.5])), v = vadd(s.vel, [0, -2, 0]);
+  const b = spawnBomb(MP.myId, p, v);
+  if (MP.active) { const path = 'shots/' + b.id; MP.net.set(path, { o: MP.myId, p: b.pos, v: b.vel, b: 1, t: MP.net.now() }).catch(() => {}); setTimeout(() => { try { MP.net.remove(path); } catch (_) {} }, 25000); }
+  CB.bombAmmo--; CB.bombCd = 0.5; GameAudio.thud(); say('BOMB AWAY', 1.2);
+}
+function bombBoom(b) {
+  const p = b.pos, gh = groundH(p[0], p[2]), over = gh <= 0.3, at = [p[0], Math.max(gh, 0) + 1, p[2]];
+  explodeAt(at, true); explodeAt(vadd(at, [6, 3, 4]), true); explodeAt(vadd(at, [-5, 6, -6]), true);
+  if (over) { splash([p[0], 0, p[2]], 2.4); }
+  else {
+    for (let i = 0; i < 46; i++) { const a = (i / 46) * TAU, v = 30 + Math.random() * 20; emit(false, 0, p[0], at[1], p[2], Math.cos(a) * v, 1 + Math.random() * 3, Math.sin(a) * v, 5, 14, 2.4, 0.35, 0.3, 0.25, 0.55, 1.2); } // dust shockwave ring
+    for (let i = 0; i < 24; i++) emit(true, 1, p[0] + (Math.random() - 0.5) * 10, at[1] + Math.random() * 4, p[2] + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 6, 4 + Math.random() * 10, (Math.random() - 0.5) * 6, 5, 6, 2.5 + Math.random() * 2, 1.4, 0.55, 0.12, 0.8, 0.5); // lingering fire
+    for (let i = 0; i < 14; i++) emit(false, 0, p[0], at[1], p[2], (Math.random() - 0.5) * 10, 10 + Math.random() * 14, (Math.random() - 0.5) * 10, 7, 10, 6 + Math.random() * 3, 0.06, 0.06, 0.06, 0.7, 0.3); // black smoke column
+  }
+  const dc = Math.hypot(R.camPos[0] - p[0], R.camPos[1] - p[1], R.camPos[2] - p[2]); if (dc < 3500) { GameAudio.boom(); sim.camShake = Math.max(sim.camShake || 0, clamp(1.2 - dc / 1800, 0, 1)); }
+  const s = sim, dj = vlen(vsub(p, s.pos));
+  if (!s.dead && !s.dying && dj < (b.owner === MP.myId ? 45 : 110)) hitMe(b.owner);
+  if (b.owner === MP.myId) for (const e of CB.enemies) if (e.ai && e.alive && vlen(vsub(p, e.pos)) < 110) killDrone(e);
+}
+function stepBombs(dt) {
+  CB.bombCd = Math.max(0, CB.bombCd - dt);
+  for (let i = CB.bombs.length - 1; i >= 0; i--) {
+    const b = CB.bombs[i]; b.age += dt; b.vel[1] -= 9.81 * dt; b.vel = vscale(b.vel, 1 - 0.015 * dt); b.pos = vadd(b.pos, vscale(b.vel, dt));
+    emit(false, 0, b.pos[0], b.pos[1], b.pos[2], 0, 0, 0, 1.1, 0, 0.12, 0.12, 0.12, 0.12, 1, 0); // the bomb itself (dark blob)
+    emit(false, 0, b.pos[0], b.pos[1], b.pos[2], 0, 0.3, 0, 0.7, 2, 1.2, 0.7, 0.7, 0.7, 0.3, 0.4); // thin trail
+    if (b.age > 40 || b.pos[1] <= groundH(b.pos[0], b.pos[2]) + 0.5) { CB.bombs.splice(i, 1); bombBoom(b); }
+  }
 }
 function stepMissiles(dt) {
   const s = sim; CB.warnMsl = false;
@@ -2772,7 +2813,7 @@ function mpReceive(obj) {
 }
 function mpShots(obj) {
   obj = obj || {}; const t = MP.net.now();
-  for (const id in obj) { if (MP.seen.has(id)) continue; MP.seen.add(id); const sh = obj[id]; if (!sh || sh.o === MP.myId || t - sh.t > 4000) continue; if (!sh.p || !sh.v) continue; spawnMissile(sh.o, sh.p, sh.v, sh.tg || null, id, Math.max(0, (t - sh.t) / 1000)); }
+  for (const id in obj) { if (MP.seen.has(id)) continue; MP.seen.add(id); const sh = obj[id]; if (!sh || sh.o === MP.myId || t - sh.t > (sh.b ? 20000 : 4000)) continue; if (!sh.p || !sh.v) continue; if (sh.b) spawnBomb(sh.o, sh.p, sh.v, id, Math.max(0, (t - sh.t) / 1000)); else spawnMissile(sh.o, sh.p, sh.v, sh.tg || null, id, Math.max(0, (t - sh.t) / 1000)); }
 }
 function stepRemote(dt) {
   const now = performance.now();
@@ -2862,7 +2903,7 @@ function deadStep(dt) {
 function combatStep(dt, dead) {
   const s = sim; CB.fireCd = Math.max(0, CB.fireCd - dt); if (CB.msgT > 0) CB.msgT -= dt;
   if (!dead) stepLock(dt); else { CB.lockId = null; CB.lockOK = false; }
-  stepDrones(dt); stepRemote(dt); stepMissiles(dt);
+  stepDrones(dt); stepRemote(dt); stepMissiles(dt); stepBombs(dt);
   if (MP.active) {
     mpSend(dt);
     if (!MP.over) {
@@ -2888,6 +2929,7 @@ function drawCombatHUD(c, S, col) {
   bar(py + 14 * S, 'ENG T', s.heat, s.heat < 0.6 ? '#34d399' : s.heat < 0.85 ? '#fbbf24' : '#f43f5e');
   if (s.ingest > 0.05) bar(py + 28 * S, 'WATER', s.ingest, '#22d3ee');
   c.fillStyle = '#fde68a'; c.font = `bold ${11 * S}px monospace`; c.fillText('MSL ' + '▮'.repeat(CB.ammo) + '▯'.repeat(CB.maxAmmo - CB.ammo), px, py + 44 * S);
+  c.fillStyle = '#fdba74'; c.fillText('BMB ' + '▮'.repeat(CB.bombAmmo) + '▯'.repeat(CB.maxBomb - CB.bombAmmo), px + 0, py + 72 * S);
   if (CB.kills || modeInfo.id === 'dogfight' || MP.active) { c.fillStyle = '#67e8f9'; c.fillText('KILLS ' + CB.kills + (MP.active ? ' / ' + MP.winKills : modeInfo.id === 'dogfight' ? ' / 5' : '') + (MP.active ? '   DEATHS ' + MP.deaths : ''), px, py + 58 * S); }
   // targets
   c.textAlign = 'center';
@@ -3045,7 +3087,7 @@ function showTouch() {
    <div class="tb" id="yl" style="left:max(170px,calc(env(safe-area-inset-left) + 170px));bottom:20px">◀<small>YAW</small></div><div class="tb" id="yr" style="left:max(230px,calc(env(safe-area-inset-left) + 230px));bottom:20px">▶<small>YAW</small></div>
    <div class="thr" id="th"><div class="lbl">THROTTLE</div><div class="fill"></div><div class="pct">0%</div></div>
    <div class="tb" id="bg2" style="right:98px;bottom:14px">GEAR</div><div class="tb" id="be" style="right:98px;bottom:72px">ENG</div><div class="tb" id="bcm" style="right:98px;bottom:130px">CAM</div>
-   <div class="tb red" id="bm" style="right:156px;bottom:130px">MSL</div><div class="tb" id="bb" style="right:156px;bottom:14px">BRK</div><div class="tb amber" id="ba" style="right:156px;bottom:72px">AB</div></div>`);
+   <div class="tb red" id="bm" style="right:156px;bottom:130px">MSL</div><div class="tb amber" id="bx" style="right:214px;bottom:130px">BMB</div><div class="tb" id="bb" style="right:156px;bottom:14px">BRK</div><div class="tb amber" id="ba" style="right:156px;bottom:72px">AB</div></div>`);
   ui.appendChild(tc);
   const st = tc.querySelector('#st'), knob = st.querySelector('.knob'); let sp = null;
   const stickMove = (e) => { const [x, y] = P(e), cx = st.offsetLeft + 64, cy = st.offsetTop + 64; let dx = x - cx, dy = y - cy; const d = Math.hypot(dx, dy), m = 56; if (d > m) { dx *= m / d; dy *= m / d; } IN.ax = dx / m; IN.ay = dy / m; knob.style.transform = `translate(${dx}px,${dy}px)`; };
@@ -3055,7 +3097,7 @@ function showTouch() {
   const hold = (id, on, off) => { const b = tc.querySelector(id); b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); b.classList.add('dn'); on(); }); const u = () => { b.classList.remove('dn'); off && off(); }; b.addEventListener('pointerup', u); b.addEventListener('pointercancel', u); };
   hold('#yl', () => IN.yawL = true, () => IN.yawL = false); hold('#yr', () => IN.yawR = true, () => IN.yawR = false);
   hold('#bb', () => IN.brake = true, () => IN.brake = false); hold('#ba', () => IN.ab = true, () => IN.ab = false);
-  hold('#bm', () => IN.pressed.fire = true); hold('#bg2', () => IN.pressed.gear = true); hold('#be', () => IN.pressed.eng = true); hold('#bcm', () => IN.pressed.cam = true);
+  hold('#bm', () => IN.pressed.fire = true); hold('#bx', () => IN.pressed.bomb = true); hold('#bg2', () => IN.pressed.gear = true); hold('#be', () => IN.pressed.eng = true); hold('#bcm', () => IN.pressed.cam = true);
   const th = tc.querySelector('#th'); let tp = null;
   const thMove = e => { const [, y] = P(e); const v = 1 - (y - th.offsetTop) / th.offsetHeight; IN.touchThr = clamp(v, 0, 1); };
   th.addEventListener('pointerdown', e => { tp = e.pointerId; th.setPointerCapture(tp); thMove(e); }); th.addEventListener('pointermove', e => { if (e.pointerId === tp) thMove(e); });
