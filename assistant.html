@@ -671,11 +671,7 @@ form{border-radius:22px;background:#ffffff12;border-color:#ffffff22}
   <input type="range" id="setBottom" min="0" max="120" step="4" value="0" style="width:100%;accent-color:var(--accent)">
  </div>
  <div class="set sw">
-  <span>🪙 خرید سؤال با سکه<small id="buyInfo">...</small></span>
-  <button type="button" class="buy-btn" id="buyQ" disabled>خرید ۱ سؤال</button>
- </div>
- <div class="set sw">
-  <span>📞 شارژ لایو<small id="liveInfo">...</small></span>
+  <span>⚡ شارژ دستیار<small id="liveInfo">...</small></span>
   <span style="display:flex;gap:6px;align-items:center">
    <select id="liveBuyAmount" aria-label="مقدار سکه"></select>
    <button type="button" class="buy-btn" id="buyLive" disabled>خرید</button>
@@ -730,7 +726,7 @@ form{border-radius:22px;background:#ffffff12;border-color:#ffffff22}
     <button type="button" data-lang="en">English</button>
    </div>
    <select id="liveVoice" aria-label="صدا"></select>
-   <button type="button" id="livePremium" title="صدای باکیفیت Gemini؛ هر کلمه ۵ شارژ">✨ پرمیوم</button>
+   <button type="button" id="livePremium" title="صدای باکیفیت Gemini؛ هر جواب ۵ شارژ">✨ پرمیوم</button>
    <button type="button" id="liveGo">📞 شروع مکالمه</button>
   </div>
   <button type="button" id="liveEnd" hidden title="پایان">📵</button>
@@ -740,7 +736,7 @@ form{border-radius:22px;background:#ffffff12;border-color:#ffffff22}
   <div class="dl-card">
    <div class="dl-ico">⬇️</div>
    <div class="dl-title">دانلود صدای فارسی</div>
-   <div class="dl-sub">فقط بار اول لازمه. بعدش روی گوشی می‌مونه و بدون اینترنت و بدون سهمیه کار می‌کنه.</div>
+   <div class="dl-sub">فقط بار اول لازمه. بعدش روی گوشی می‌مونه و بدون اینترنت کار می‌کنه.</div>
    <div class="dl-bar"><i id="liveDlBar"></i></div>
    <div id="liveDlTxt">در حال آماده‌سازی…</div>
    <div class="dl-btns">
@@ -762,11 +758,11 @@ form{border-radius:22px;background:#ffffff12;border-color:#ffffff22}
 import {
  waitForUser, getSavedName, currentUid, logoutUser,
  getAIQuota, reserveAIQuestion, finishAIQuestion,
- getAIShopInfo, buyAIQuestionWithCoins, isAdminUser, adminDiagnose,
+ isAdminUser, adminDiagnose,
  getMyAccess, getUserAccess, setUserAccess, resetUserAccess, createRoom,
  GAMES, getPublicProfile, getFriendNames, buyItem,
  readShop, SHOP_CATEGORIES, ITEM_BY_ID, itemsOf,
- getLiveInfo, buyLiveCharge, spendLiveCharge
+ getLiveInfo, buyLiveCharge
 } from "./js/app.js";
 import {
  cleanText, describeAdmin, matchFriendNames, isMutualFriend, describeFriend, describeSelf,
@@ -857,7 +853,22 @@ const LENGTHS = {
 };
 
 // ======================================
-// حالت‌های تفکر (هزینه از سهمیه‌ی روزانه)
+// قیمت هر کار به شارژ
+// ======================================
+
+const IMAGE_COST = 10;
+const SEARCH_COST = 1;
+const VOICE_COST = 3;
+const PREMIUM_COST = 5;
+
+function turnCost(mode, search, imagine){
+ if(imagine) return IMAGE_COST;
+ const base = liveMode ? Math.max(livePremium ? PREMIUM_COST : VOICE_COST, THINK[mode].cost) : THINK[mode].cost;
+ return base + (search ? SEARCH_COST : 0);
+}
+
+// ======================================
+// حالت‌های تفکر
 // ======================================
 
 const THINK = {
@@ -903,7 +914,7 @@ function renderThinkBar(){
   b.className = (key === thinkMode ? "on" : "") + (key === "max" ? " max" : "");
   const free = !!quotaState && !!quotaState.unlimited;
   b.textContent = free ? t.label : t.label + " · " + toFa(t.cost);
-  b.title = free ? "بدون محدودیت" : "مصرف " + toFa(t.cost) + " سؤال از سهمیه";
+  b.title = free ? "بدون محدودیت" : "مصرف " + toFa(t.cost) + " شارژ";
   b.disabled = !!quotaState && !quotaState.unlimited && quotaRemaining() < t.cost;
   b.onclick = () => chooseThink(key);
   box.appendChild(b);
@@ -923,7 +934,7 @@ async function chooseThink(key){
  if(key !== "low"){
   if(!canSendMessage()){ showLimitMessage(); return; }
   if(!quotaState.unlimited && quotaRemaining() < THINK[key].cost){
-   toast("سهمیه‌ات برای این حالت کافی نیست.");
+   toast("شارژت برای این حالت کافی نیست.");
    return;
   }
   // حساب نامحدود (ادمین) چیزی مصرف نمی‌کنه، پس هشدار و تأیید لازم نیست.
@@ -942,8 +953,8 @@ function confirmThink(key){
   $("tcAsk").textContent = t.ask;
   $("tcDesc").textContent = t.desc;
   $("tcWarn").textContent = "⚠️ توجه داشته باش: با تأیید این حالت، " + toFa(t.cost) +
-   " سؤال از سؤال‌های روزانه‌ات مصرف می‌شه." +
-   (quotaState && !quotaState.unlimited ? " (الان " + toFa(quotaRemaining()) + " سؤال داری)" : "");
+   " شارژ مصرف می‌شه." +
+   (quotaState && !quotaState.unlimited ? " (الان " + toFa(quotaRemaining()) + " شارژ داری)" : "");
   $("tcSure").textContent = t.sure;
   $("tcYes").className = key === "max" ? "max" : "";
   box.hidden = false;
@@ -1187,48 +1198,12 @@ $("menuBtn").onclick = openDrawer;
 $("closeDrawer").onclick = closeAll;
 scrim.onclick = closeAll;
 $("settingsBtn").onclick = () => {
- sheet.classList.add("open"); scrim.classList.add("show"); refreshShop(); refreshLiveCharge();
+ sheet.classList.add("open"); scrim.classList.add("show"); refreshLiveCharge();
  // نسخه‌ی صفحه + وضعیت ادمین (از همان سهمیه‌ی نامحدود)
  const vl = $("verLine");
  if(vl) vl.textContent = "نسخه صفحه: ۲۰۲۶-۱۱-۱۵ / ۵ • ادمین: " + (isAdminNow() ? "بله" : "خیر");
 };
 
-// خرید سؤال با سکه (۲۵ سکه = ۱ سؤال، حداکثر ۵ بار در روز)
-async function refreshShop(){
- const btn = $("buyQ"), info = $("buyInfo");
- btn.disabled = true;
- if(!authReady || !uid){ info.textContent = "اول با حساب دومیتو وارد شو."; return; }
- if(quotaState && quotaState.unlimited){ info.textContent = "حساب نامحدود نیازی به خرید ندارد."; return; }
- try{
-  const s = await getAIShopInfo();
-  info.textContent = "سکه‌ات: " + toFa(s.coins) + " • امروز " + toFa(s.bought) + " از " + toFa(s.max) + " خرید";
-  btn.textContent = "خرید ۱ سؤال · " + toFa(s.price) + " 🪙";
-  btn.disabled = s.bought >= s.max || s.coins < s.price;
-  if(s.quotaOk === false) info.textContent += " • (سهمیهٔ امروز خوانده نشد)";
- }catch(e){
-  console.error("refreshShop failed:", e);
-  info.textContent = "خواندن سکه‌ها ممکن نشد (" + ((e && (e.code || e.message)) || "نامشخص") + ").";
- }
-}
-
-$("buyQ").onclick = async () => {
- if(busy) return;
- $("buyQ").disabled = true;
- try{
-  const r = await buyAIQuestionWithCoins();
-  if(r.ok){
-   quotaState = r.quota;
-   updateQuotaDisplay();
-   toast("🪙 یک سؤال خریدی؛ " + toFa(r.quota.remaining) + " سؤال باقی مانده");
-  }else{
-   const msg = { insufficient:"سکه‌ات کافی نیست.", "daily-cap":"سقف خرید امروز تموم شده.", "no-profile":"پروفایل پیدا نشد.", "no-access":"خرید برای حساب تو بسته شده." };
-   toast(msg[r.reason] || "خرید انجام نشد.");
-  }
- }catch(e){
-  toast("خرید انجام نشد. دوباره تلاش کن.");
- }
- refreshShop();
-};
 $("closeSheet").onclick = closeAll;
 
 function fmtDate(t){
@@ -1357,21 +1332,25 @@ function updateQuotaDisplay(){
   info.textContent = "برای استفاده، با حساب دومیتو وارد شو.";
   info.className = "";
  }else if(!quotaState){
-  info.textContent = "در حال دریافت سهمیه روزانه...";
+  info.textContent = "در حال دریافت شارژ...";
   info.className = "";
  }else{
   const r = quotaRemaining();
-  const limit = Number(quotaState.limit) || 5;
   if(quotaState.unlimited){
-   info.textContent = "🤖 سهمیه امروز: نامحدود";
+   info.textContent = "⚡ شارژ: نامحدود";
    info.className = "";
   }else if(r > 0){
-   info.textContent = "🤖 سهمیه امروز: " + r + " از " + limit + " سؤال باقی مانده • با برد در بازی تک‌نفره +۱ سؤال";
+   info.textContent = "⚡ " + toFa(r) + " شارژ (هدیه‌ی امروز " + toFa(quotaState.free) + " + خریده " + toFa(quotaState.paid) + ") • پیام ۱ · عکس ۱۰ · وایس ۳";
    info.className = "";
   }else{
-   info.innerHTML = 'سهمیه امروز تمام شده؛ یکی از بازی‌های تک‌نفره رو ببر یا از تنظیمات (⚙️) با سکه سؤال بخر. <a href="./index.html">برو به بازی‌ها</a>';
+   info.innerHTML = 'شارژت تموم شده؛ بازی تک‌نفره ببر (+۳) یا از تنظیمات (⚙️) با سکه شارژ بخر. <a href="./index.html">برو به بازی‌ها</a>';
    info.className = "finished";
   }
+ }
+ if(quotaState){
+  liveUnlimited = !!quotaState.unlimited;
+  liveCharge = quotaRemaining();
+  showCharge();
  }
  updateSendButton();
  updateThinkBar();
@@ -1391,7 +1370,7 @@ function updateSendButton(){
 }
 
 function showLimitMessage(){
- toast("سهمیه امروز تمام شده؛ با بازی تک‌نفره یا خرید با سکه (⚙️) سؤال اضافه بگیر.");
+ toast("شارژت کافی نیست؛ بازی تک‌نفره ببر یا از ⚙️ با سکه شارژ بخر.");
  updateQuotaDisplay();
 }
 
@@ -1775,51 +1754,9 @@ async function proposeItem(itemId){
 
 async function proposeQuestion(){
  if(!can("buy")){ addNote("خرید برای حساب تو بسته شده."); return; }
- if(quotaState && quotaState.unlimited){
-  addNote("حساب نامحدود نیازی به خرید سؤال نداره.");
-  return;
- }
- let s;
- try{
-  s = await withTimeout(getAIShopInfo(), 6000);
- }catch(e){
-  addNote("خواندن سکه‌ها ممکن نشد؛ دوباره امتحان کن.");
-  return;
- }
- if(s.bought >= s.max){ addNote("سقف خرید امروز (" + toFa(s.max) + " بار) تموم شده."); return; }
- if(s.coins < s.price){
-  addNote("سکه‌ات برای خرید سؤال کافی نیست؛ " + toFa(s.coins) + " سکه داری و " + toFa(s.price) + " لازمه.");
-  return;
- }
- const ok = await confirmBuy({
-  title:"🛒 تأیید خرید سؤال",
-  ask:"می‌خوای ۱ سؤال با سکه بخری؟",
-  rows:[
-   ["قیمت", toFa(s.price) + " 🪙"],
-   ["سکه‌ی فعلی", toFa(s.coins) + " 🪙"],
-   ["بعد از خرید", toFa(s.coins - s.price) + " 🪙"],
-   ["خرید امروز", toFa(s.bought + 1) + " از " + toFa(s.max)]
-  ],
-  note:"با زدن «تأیید و خرید» سکه از حسابت کم می‌شه."
- });
- if(!ok){ addNote("خرید لغو شد."); return; }
- purchasing = true;
- try{
-  const r = await buyAIQuestionWithCoins();
-  if(r.ok){
-   quotaState = r.quota;
-   updateQuotaDisplay();
-   toast("🪙 یک سؤال خریدی؛ " + toFa(r.quota.remaining) + " سؤال باقی مانده");
-   addNote("✅ یک سؤال خریدی. " + toFa(r.quota.remaining) + " سؤال باقی مانده.");
-  }else{
-   const msg = { insufficient:"سکه‌ات کافی نیست.", "daily-cap":"سقف خرید امروز تموم شده.", "no-profile":"پروفایل پیدا نشد.", "no-access":"خرید برای حساب تو بسته شده." };
-   addNote(msg[r.reason] || "خرید انجام نشد.");
-  }
- }catch(e){
-  console.error("Assistant buy question:", e);
-  addNote("خرید انجام نشد. دوباره تلاش کن.");
- }
- purchasing = false;
+ if(quotaState && quotaState.unlimited){ addNote("حساب نامحدود نیازی به خرید شارژ نداره."); return; }
+ addNote("از پنجره‌ی تنظیمات مقدار شارژ رو انتخاب کن و «خرید» رو بزن (هر ۱ سکه = ۳ شارژ).");
+ sheet.classList.add("open"); scrim.classList.add("show"); refreshLiveCharge();
 }
 
 // تغییر دسترسی کاربران: فقط ادمین؛ فقط با دکمه‌ی تأیید خود ادمین؛ فقط کلیدهای ایمن.
@@ -2108,8 +2045,7 @@ function liveVoiceFor(preset){
 const LIVE_MAX_SILENCE = 3;
 
 
-// شارژ لایو: هر ۱ سکه = ۳ شارژ؛ هر کلمه‌ای که تو می‌گویی یا دستیار می‌خواند ۱ شارژ کم می‌کند
-const wordCount = t => (String(t).trim().match(/\S+/g) || []).length;
+// شارژ دستیار: هر ۱ سکه = ۳ شارژ
 let liveCharge = 0, liveUnlimited = false, liveBuyOptions = [10, 30, 50, 100, 200], livePerCoin = 3;
 
 function showCharge(){
@@ -2127,8 +2063,8 @@ async function refreshLiveCharge(){
   liveUnlimited = !!s.unlimited;
   livePerCoin = s.perCoin; liveBuyOptions = s.options;
   if(s.unlimited){ info.textContent = "حساب نامحدود نیازی به شارژ ندارد."; showCharge(); return; }
-  liveCharge = s.charge;
-  info.textContent = "شارژ: " + toFa(s.charge) + " • سکه‌ات: " + toFa(s.coins) + " (هر ۱ سکه = " + toFa(s.perCoin) + " شارژ، هر کلمه = ۱ شارژ؛ در حالت پرمیوم ۵ شارژ)";
+  await refreshQuota();
+  info.textContent = "خریده: " + toFa(s.charge) + " • هدیه‌ی امروز: " + toFa(quotaState.free) + " • سکه‌ات: " + toFa(s.coins) + " (۱ سکه = " + toFa(s.perCoin) + " شارژ). قیمت‌ها: پیام ۱، تفکر ۳ یا ۵، جستجو +۱، عکس ۱۰، وایس ۳، وایس پریمیوم ۵.";
   showCharge();
   const keep = sel.value;
   sel.innerHTML = "";
@@ -2153,7 +2089,7 @@ $("buyLive").onclick = async () => {
  $("buyLive").disabled = true;
  try{
   const r = await buyLiveCharge(Number($("liveBuyAmount").value));
-  if(r.ok) toast("📞 شارژ اضافه شد؛ " + toFa(r.charge) + " شارژ داری");
+  if(r.ok) toast("⚡ شارژ اضافه شد؛ " + toFa(r.charge) + " شارژ خریده‌شده داری");
   else{
    const msg = { insufficient:"سکه‌ات کافی نیست.", max:"موجودی شارژ به سقف رسیده.", "no-profile":"پروفایل پیدا نشد.", "no-access":"خرید برای حساب تو بسته شده.", unlimited:"حساب نامحدود نیازی به شارژ ندارد.", "bad-amount":"مقدار درست نیست." };
    toast(msg[r.reason] || "خرید انجام نشد.");
@@ -2168,24 +2104,8 @@ function setLiveState(st){
  const label = { listen:"🎙️ گوش می‌دم…", think:"💭 دارم فکر می‌کنم…", speak:"🔊 دارم جواب می‌دم…", idle:"آماده‌ای؟" };
  $("liveState").textContent = (liveLang === "en" && st !== "idle") ? ({ listen:"Listening…", think:"Thinking…", speak:"Speaking…" })[st] : (label[st] || "");
 }
-let liveState = "idle", liveFlushing = false, liveOwed = 0;
+let liveState = "idle";
 
-// کم کردن شارژ: همان لحظه در صفحه، و بی‌درنگ در Firebase. نتیجه: false یعنی شارژ تمام شد.
-const PREMIUM_COST = 5; // در حالت پرمیوم هر کلمه ۵ شارژ می‌برد
-async function liveSpendWords(words){
- if(livePremium) words *= PREMIUM_COST;
- if(liveUnlimited || words <= 0) return true;
- liveCharge = Math.max(0, liveCharge - words);
- liveOwed += words;
- showCharge();
- if(!liveFlushing){
-  liveFlushing = true;
-  try{
-   while(liveOwed > 0){ const n = liveOwed; liveOwed = 0; try{ await spendLiveCharge(n); }catch(e){ liveOwed += n; break; } }
-  }finally{ liveFlushing = false; }
- }
- return liveCharge > 0;
-}
 function liveMeterStop(){ setLiveState("idle"); }
 
 function liveStatus(text){ if(liveMode) setStatus(text); }
@@ -2271,9 +2191,7 @@ async function liveFinishUtterance(){
   if(text.length < 2 || WHISPER_JUNK.test(text)){ liveListen(); return; }
   $("liveCaption").textContent = text;
   liveNoSpeechRuns = 0;
-  const okU = await liveSpendWords(wordCount(text));
   liveSend(text);
-  if(!okU) liveEndAfterReply = true;
  }catch(e){
   if(!liveMode) return;
   toast("شنیدن انجام نشد؛ دوباره حرف بزن.");
@@ -2656,13 +2574,13 @@ async function speakChunks(text){
 async function liveChargeEnded(){
  const name = String(userName || getSavedName() || "").trim();
  const msg = liveLang === "en"
-  ? (name ? name + ", " : "") + "your live charge has run out. If you'd like to keep talking, you can buy more charge with your coins."
-  : (name ? name + "، " : "") + "شارژ لایوت تموم شد. اگه می‌خوای بازم حرف بزنیم، می‌تونی با سکه شارژ بخری.";
+  ? (name ? name + ", " : "") + "your charge has run out. If you'd like to keep talking, you can buy more charge with your coins."
+  : (name ? name + "، " : "") + "شارژت تموم شد. اگه می‌خوای بازم حرف بزنیم، می‌تونی با سکه شارژ بخری.";
  liveHold = true;
  $("liveCaption").textContent = msg;
  setLiveState("speak");
  try{ await speakChunks(msg); }catch(e){}
- liveStop("شارژ لایو تمام شد. از ⚙️ تنظیمات با سکه شارژ بخر.");
+ liveStop("شارژ تمام شد. از ⚙️ تنظیمات با سکه شارژ بخر.");
 }
 
 // بعد از هر جواب دستیار صدا زده می‌شود.
@@ -2670,8 +2588,7 @@ async function liveAfterReply(){
  if(!liveMode) return;
  const last = conv && conv.messages[conv.messages.length - 1];
  if(last && last.role === "assistant" && last.content){
-  const okA = await liveSpendWords(wordCount(liveCleanText(last.content)));
-  if(!okA) liveEndAfterReply = true;
+  if(!quotaState?.unlimited && quotaRemaining() < (livePremium ? PREMIUM_COST : VOICE_COST)) liveEndAfterReply = true;
   setLiveState("speak");
   $("liveCaption").textContent = last.content.replace(/[*#`>_|~]/g, "").slice(0, 600);
   liveStatus("🔊 دارم جواب می‌دم…");
@@ -2707,7 +2624,7 @@ $("livePremium").onclick = () => {
  try{ localStorage.setItem("livePremium", livePremium ? "1" : "0"); }catch(e){}
  cloudBlockedUntil = 0;
  renderPremium();
- toast(livePremium ? "صدای پرمیوم (Gemini) روشن شد؛ هر کلمه ۵ شارژ لایو می‌بره." : "صدای پیش‌فرض (آفلاین) فعال شد.");
+ toast(livePremium ? "صدای پرمیوم (Gemini) روشن شد؛ هر جواب ۵ شارژ می‌بره." : "صدای پیش‌فرض (آفلاین) فعال شد.");
  if(livePremium) dlUi("hide"); else liveEnsureVoice();
 };
 document.querySelectorAll("#liveLangs button").forEach(b => b.onclick = () => {
@@ -2747,8 +2664,8 @@ async function liveBegin(){
  if(piperDl){ toast("صبر کن تا دانلود صدا تموم بشه، یا «رد کردن» رو بزن."); return; }
  if(!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){ toast("مرورگرت دسترسی به میکروفون رو پشتیبانی نمی‌کنه."); return; }
  await refreshLiveCharge();
- if(!liveUnlimited && liveCharge <= 0){
-  toast("شارژ لایو نداری؛ با 🪙 یا از تنظیمات ⚙️ شارژ کن.");
+ if(!liveUnlimited && liveCharge < (livePremium ? PREMIUM_COST : VOICE_COST)){
+  toast("شارژت برای مکالمه کافی نیست؛ با 🪙 یا از تنظیمات ⚙️ شارژ کن.");
   return;
  }
  if(recording && recog){ try{ recog.stop(); }catch(e){} }
@@ -2761,7 +2678,7 @@ async function liveBegin(){
 $("liveGo").onclick = liveBegin;
 $("liveEnd").onclick = () => liveStop("مکالمه‌ی صوتی تمام شد.");
 $("liveClose").onclick = () => { if(liveMode) liveStop(); closePin(); $("liveScreen").hidden = true; };
-$("liveCharge").onclick = () => { sheet.classList.add("open"); scrim.classList.add("show"); refreshShop(); refreshLiveCharge(); };
+$("liveCharge").onclick = () => { sheet.classList.add("open"); scrim.classList.add("show"); refreshLiveCharge(); };
 
 function liveVoiceHint(){
  const hasVoice = Date.now() >= cloudBlockedUntil || !!liveVoiceFor(LIVE_PRESETS[0]);
@@ -2947,7 +2864,7 @@ async function tryReserve(cost){
    await refreshQuota().catch(() => {});
    showLimitMessage();
   }else{
-   toast("بررسی سهمیه انجام نشد؛ اتصال اینترنت رو بررسی کن.");
+   toast("بررسی شارژ انجام نشد؛ اتصال اینترنت رو بررسی کن.");
   }
   return null;
  }
@@ -3111,7 +3028,7 @@ async function runImagine(reservationId, request){
  clearTimeout(timer);
  abortCtrl = null;
 
- // فقط عکس موفق سهمیه مصرف می‌کند.
+ // فقط عکس موفق شارژ مصرف می‌کند.
  try{
   quotaState = await finishAIQuestion(reservationId, success);
   updateQuotaDisplay();
@@ -3211,7 +3128,7 @@ async function runAssistant(reservationId, lastContent, mode, search){
   failedStatus = !stoppedByUser;
  }
 
- // فقط پاسخ موفق سهمیه مصرف می‌کند؛ در غیر این صورت رزرو آزاد می‌شود.
+ // فقط پاسخ موفق شارژ مصرف می‌کند؛ در غیر این صورت رزرو آزاد می‌شود.
  try{
   quotaState = await finishAIQuestion(reservationId, success);
   updateQuotaDisplay();
@@ -3304,13 +3221,19 @@ $("form").addEventListener("submit", async e => {
 
  await refreshAccess();
  if(!applyAccessGate()){ toast(GATE_TEXT[assistantGate(myAccess).reason]); return; }
- // «عکس یه گربه بساز»: ساخت عکس (۱ سؤال از سهمیه). حالت تفکر و جستجو برای پیام بعدی می‌ماند.
+ // «عکس یه گربه بساز»: ساخت عکس (۱۰ شارژ). حالت تفکر و جستجو برای پیام بعدی می‌ماند.
  const imagine = !pending.length && detectImageRequest(text);
  if(imagine && !can("images")){ toast("ساخت عکس برای حساب تو بسته شده."); return; }
  const mode = !imagine && can("think") ? thinkMode : "low";
  const search = !imagine && searchOn && can("web");
- const reservationId = await tryReserve(THINK[mode].cost);
- if(!reservationId) return;
+ const reservationId = await tryReserve(turnCost(mode, search, imagine));
+ if(!reservationId){
+  // وسط مکالمه‌ی صوتی شارژ کم آمد: با صدا خبر بده و تمام کن
+  if(liveMode && quotaState && !quotaState.unlimited && quotaRemaining() < turnCost(mode, search, imagine)){
+   liveAdmin = true; input.value = ""; await liveChargeEnded(); liveAdmin = false;
+  }
+  return;
+ }
  if(!imagine){
   thinkMode = "low";
   searchOn = false;
@@ -3368,14 +3291,15 @@ async function regenerate(){
  if(imagine && !can("images")){ toast("ساخت عکس برای حساب تو بسته شده."); return; }
  const mode = imagine ? "low" : THINK[prev.think] ? prev.think : (THINK[lastThink] ? lastThink : "low");
  const search = prev.role === "assistant" && "search" in prev ? !!prev.search : lastSearch;
+ const cost = turnCost(mode, search, imagine);
+ if(!quotaState.unlimited && quotaRemaining() < cost){
+  toast("برای این کار " + toFa(cost) + " شارژ لازمه.");
+  return;
+ }
  if(mode !== "low"){
-  if(!quotaState.unlimited && quotaRemaining() < THINK[mode].cost){
-   toast("سهمیه‌ات برای پاسخ دوباره با این حالت کافی نیست.");
-   return;
-  }
   if(!quotaState.unlimited && !(await confirmThink(mode))) return;
  }
- const reservationId = await tryReserve(THINK[mode].cost);
+ const reservationId = await tryReserve(cost);
  if(!reservationId) return;
  if(conv.messages[conv.messages.length - 1].role === "assistant") conv.messages.pop();
  if(!conv.messages.length || conv.messages[conv.messages.length - 1].role !== "user"){
@@ -3442,7 +3366,7 @@ async function initializeDomitoAccount(){
   console.error("Domito account/quota init:", error);
   if(!authReady) gate.hidden = false;
   updateQuotaDisplay();
-  toast("اتصال به حساب دومیتو یا سهمیه برقرار نشد.");
+  toast("اتصال به حساب دومیتو یا شارژ برقرار نشد.");
  }
 }
 

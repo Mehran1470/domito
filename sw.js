@@ -16,6 +16,7 @@ self.addEventListener("notificationclick", e => {
   const url = (e.notification.data && e.notification.data.url) || "./index.html";
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+      if (url.startsWith("./chat.html?")) return self.clients.openWindow(url);
       for (const c of list) { if ("focus" in c) return c.focus(); }
       return self.clients.openWindow(url);
     })
@@ -42,9 +43,9 @@ self.addEventListener("push", e => e.waitUntil((async () => {
   const fill = t => String(t || "").replace(/\{name\}/g, myName);
   for (const m of msgs.slice(-3)) {
     await self.registration.showNotification(fill(m.title) || "دومیتو", {
-      body: fill(m.body), tag: m.id, icon: "./logo.png", badge: "./badge.png", dir: "rtl", lang: "fa", vibrate: [120, 60, 120], data: { url: "./notifications.html" }
+      body: fill(m.body), tag: m.id, icon: "./logo.png", badge: "./badge.png", dir: "rtl", lang: "fa", vibrate: [120, 60, 120], data: { url: String(m.url || "").startsWith("./chat.html?") ? m.url : "./notifications.html" }
     });
-    if (m.id && !String(m.id).startsWith("a_") && !String(m.id).startsWith("g_")) pend.unshift({ id: m.id, icon: m.icon || "🔔", title: m.title, body: m.body, at: m.at || Date.now() });
+    if (m.id && !/^[agm]_/.test(String(m.id))) pend.unshift({ id: m.id, icon: m.icon || "🔔", title: m.title, body: m.body, at: m.at || Date.now() });
   }
   await kvSet("pending", pend.slice(0, 10));
 })()));

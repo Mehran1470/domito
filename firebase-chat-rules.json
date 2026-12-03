@@ -1,0 +1,30 @@
+{
+  "dms": {
+    "$a": {
+      "$b": {
+        ".read": "auth != null && (auth.uid === $a || auth.uid === $b)",
+        "messages": {
+          "$id": {
+            ".write": "auth != null && (auth.uid === $a || auth.uid === $b) && !data.exists()",
+            ".validate": "newData.hasChildren(['from','text','at']) && newData.child('from').val() === auth.uid && newData.child('text').isString() && newData.child('text').val().length <= 500"
+          }
+        },
+        "seen": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && (auth.uid === $a || auth.uid === $b)"
+          }
+        }
+      }
+    }
+  },
+  "dmInbox": {
+    "$to": {
+      ".read": "auth != null && auth.uid === $to",
+      "$from": {
+        ".read": "auth != null && (auth.uid === $to || auth.uid === $from)",
+        ".write": "auth != null && (auth.uid === $to || auth.uid === $from)",
+        ".validate": "newData.hasChildren(['name','text','at','unread']) && newData.child('name').val() === root.child('uidToName').child($from).val()"
+      }
+    }
+  }
+}

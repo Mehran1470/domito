@@ -215,6 +215,7 @@
     <div id="addFriendWrap" style="display:none; margin-top:12px;">
       <button id="addFriendFromProfileBtn" class="btn-full" type="button">➕ ارسال درخواست دوستی</button>
       <div id="friendState" class="friend-state" style="display:none;"></div>
+      <a id="chatFriendBtn" class="btn-full" style="display:none; margin-top:10px; text-align:center; text-decoration:none; box-sizing:border-box;">💬 چت با این دوست</a>
       <p class="status-line" id="friendReqStatus"></p>
     </div>
 
@@ -566,6 +567,9 @@ waitForUser().then(async (user) => {
           state.style.display = "block";
           state.className = "friend-state is-friend";
           state.textContent = "✅ این کاربر دوست شماست";
+          const chat = document.getElementById("chatFriendBtn");
+          chat.href = "./chat.html?user=" + encodeURIComponent(targetName);
+          chat.style.display = "block";
           return;
         }
 

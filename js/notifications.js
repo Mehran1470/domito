@@ -48,7 +48,7 @@ async function boot() {
   // ---------- وضعیت ----------
   let admin = false;
   try { admin = await isAdminUser(); } catch (e) {}
-  const sources = { announce: [], friend: [], local: lsGet(K("local"), []) };
+  const sources = { announce: [], friend: [], dm: [], local: lsGet(K("local"), []) };
   let first = { announce: true, friend: true };
   let panelOpen = false;
   let seenAt = lsGet(K("seen"), 0);
@@ -80,7 +80,7 @@ async function boot() {
       const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, j) => setTimeout(() => j(new Error("service worker آماده نشد")), 8000))]);
       let sub = await reg.pushManager.getSubscription();
       if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(VAPID_PUBLIC) });
-      const r = await fetch(PUSH_URL + "/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: me, sub: sub.toJSON(), muted: !!muted }) });
+      const r = await fetch(PUSH_URL + "/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: me, sub: sub.toJSON(), muted: !!muted, idToken: await user.getIdToken() }) });
       if (!r.ok) throw new Error("سرور اعلان پاسخ نداد (" + r.status + ")");
       pushState = "اعلان پس‌زمینه فعال است ✓";
     } catch (e) {
@@ -117,7 +117,7 @@ async function boot() {
   } catch (e) {}
 
   function allItems() {
-    return [...sources.announce, ...sources.friend, ...sources.local].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 80);
+    return [...sources.announce, ...sources.friend, ...sources.dm, ...sources.local].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 80);
   }
 
   // ---------- UI ----------
@@ -326,7 +326,7 @@ async function boot() {
 
   async function systemNotify(title, body, tag, force) {
     if (permState() !== "granted" || (muted && !force)) return false;
-    const opts = { body: body || "", tag: tag || undefined, renotify: !!tag, icon: "./logo.png", badge: "./badge.png", dir: "rtl", lang: "fa", vibrate: [120, 60, 120], data: { url: "./index.html" } };
+    const opts = { body: body || "", tag: tag || undefined, renotify: !!tag, icon: "./logo.png", badge: "./badge.png", dir: "rtl", lang: "fa", vibrate: [120, 60, 120], data: { url: String(tag || "").startsWith("m_") ? (sources.dm.find(i => i.id === tag) || {}).url : "./index.html" } };
     try {
       const reg = ("serviceWorker" in navigator) ? await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 3000))]) : null;
       if (reg && reg.showNotification) { await reg.showNotification(title, opts); return true; }
@@ -341,7 +341,7 @@ async function boot() {
     toast.classList.add("show");
     if (!noRing) { bell.classList.remove("ring"); void bell.offsetWidth; bell.classList.add("ring"); }
     clearTimeout(toastT); toastT = setTimeout(() => toast.classList.remove("show"), 5000);
-    toast.onclick = () => { toast.classList.remove("show"); if (pageMode) openPanel(); else location.href = "./notifications.html"; };
+    toast.onclick = () => { toast.classList.remove("show"); const dm = sources.dm.find(i => i.title === title); if (dm) location.href = dm.url; else if (pageMode) openPanel(); else location.href = "./notifications.html"; };
   }
 
   // ---------- اعلان تازه: نوتیفیکیشن سیستم (اگر صفحه پنهان است) یا توست داخل سایت ----------
@@ -391,6 +391,25 @@ async function boot() {
     }));
     refresh(!first.friend); first.friend = false;
   }, e => console.warn("friendRequests:", e && e.message));
+
+  // پیام‌های خوانده‌نشدهٔ چت دوستان
+  let firstDm = true;
+  onValue(ref(db, "dmInbox/" + user.uid), snap => {
+    sources.dm = Object.entries(snap.val() || {}).filter(([, m]) => m && m.unread).map(([from, m]) => ({
+      id: "m_" + from + "_" + m.at, icon: "💬", title: "پیام از " + m.name, body: m.text, at: Number(m.at) || 0,
+      url: "./chat.html?user=" + encodeURIComponent(m.name)
+    }));
+    refresh(!firstDm); firstDm = false;
+    document.querySelectorAll(".dmUnread").forEach(el => el.remove());
+    if (sources.dm.length && !pageMode) {
+      const a = document.createElement("a");
+      a.className = "dmUnread";
+      const last = [...sources.dm].sort((x, y) => y.at - x.at)[0];
+      a.href = last.url; a.textContent = "💬 " + last.title;
+      a.style.cssText = "position:fixed;top:12px;left:12px;z-index:9500;max-width:70vw;padding:9px 14px;border-radius:999px;background:linear-gradient(135deg,#7c5cff,#ff4d8d);color:#fff;font:800 12.5px Vazirmatn,Tahoma,sans-serif;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 8px 24px #0008";
+      document.body.appendChild(a);
+    }
+  }, e => console.warn("dmInbox:", e && e.message));
 
   // خبر بروزرسانی سایت: فایل version.json را بررسی می‌کنیم
   async function checkVersion() {

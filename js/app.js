@@ -2249,7 +2249,7 @@ export async function recordRoundResult(
   );
 
 
-  // پاداش دستیار: برد در بازی تک‌نفره = +۱ سؤال
+  // پاداش دستیار: برد در بازی تک‌نفره = +۳ شارژ
   if (won) {
 
     try {
@@ -4634,14 +4634,12 @@ export async function getLeaderboard(
 // سهمیه روزانه دستیار هوشمند
 // ============================================================
 
-const AI_DAILY_BASE = 5;
-const MAX_GAME_BONUS = 10;   // حداکثر پاداش بازی‌های تک‌نفره در روز
-const MAX_COIN_BUY = 5;      // حداکثر سؤالی که در روز با سکه می‌شود خرید
-const AI_DAILY_MAX = MAX_DAILY_LIMIT + MAX_GAME_BONUS + MAX_COIN_BUY;
-let aiBaseOverride = null; // سهمیه‌ی پایه‌ی این کاربر (از adminAccess)؛ null یعنی پیش‌فرض
-export const AI_QUESTION_COIN_PRICE = 25;
-export const AI_MAX_COIN_BUY = MAX_COIN_BUY;
-const AI_PENDING_TTL_MS = 2 * 60 * 1000;
+// دستیار فقط با «شارژ» کار می‌کند: اول هدیه‌ی رایگان امروز خرج می‌شود، بعد شارژ خریده‌شده (liveCharge).
+const AI_DAILY_BASE = 30;    // هدیه‌ی رایگان هر روز
+const SOLO_REWARD = 3;       // شارژ هر برد تک‌نفره
+const MAX_GAME_BONUS = 15;   // سقف شارژ بازی‌ها در روز
+const AI_DAILY_MAX = Math.max(AI_DAILY_BASE, MAX_DAILY_LIMIT) + MAX_GAME_BONUS;
+let aiBaseOverride = null; // هدیه‌ی روزانه‌ی ویژه‌ی این کاربر (از adminAccess)؛ null یعنی پیش‌فرض
 const AI_DAY_TIME_ZONE = "Asia/Tehran";
 
 // فقط بازی‌های تک‌نفره‌ی پایان‌دار پاداش می‌دهند.
@@ -4674,7 +4672,7 @@ function aiDayKey() {
 }
 
 function aiNewQuota(day) {
-  return { day, used: 0, bonus: 0, bought: 0, rewards: {}, pending: {} };
+  return { day, used: 0, bonus: 0, rewards: {} };
 }
 
 function aiSafeInt(value, min = 0, max = 1000000) {
@@ -4683,65 +4681,35 @@ function aiSafeInt(value, min = 0, max = 1000000) {
   return Math.max(min, Math.min(max, Math.floor(n)));
 }
 
-function aiCleanQuota(raw, day, now) {
-  if (!raw || typeof raw !== "object" || raw.day !== day) {
-    return aiNewQuota(day);
-  }
-
-  const quota = {
+function aiCleanQuota(raw, day) {
+  if (!raw || typeof raw !== "object" || raw.day !== day) return aiNewQuota(day);
+  return {
     day,
     used: aiSafeInt(raw.used, 0, AI_DAILY_MAX),
     bonus: aiSafeInt(raw.bonus, 0, MAX_GAME_BONUS),
-    bought: aiSafeInt(raw.bought, 0, MAX_COIN_BUY),
-    rewards: raw.rewards && typeof raw.rewards === "object" ? { ...raw.rewards } : {},
-    pending: raw.pending && typeof raw.pending === "object" ? { ...raw.pending } : {}
+    rewards: raw.rewards && typeof raw.rewards === "object" ? { ...raw.rewards } : {}
   };
-
-  // رزروهای رهاشده (مثلاً تب بسته‌شده) پاک می‌شوند.
-  for (const [id, createdAt] of Object.entries(quota.pending)) {
-    const ts = Number(createdAt);
-    if (!Number.isFinite(ts) || now - ts > AI_PENDING_TTL_MS || ts > now + 30000) {
-      delete quota.pending[id];
-    }
-  }
-
-  return quota;
 }
 
 function aiLimit(quota) {
   return Math.min(
     AI_DAILY_MAX,
-    (aiBaseOverride === null ? AI_DAILY_BASE : aiBaseOverride) +
-      aiSafeInt(quota.bonus, 0, MAX_GAME_BONUS) + aiSafeInt(quota.bought, 0, MAX_COIN_BUY)
+    (aiBaseOverride === null ? AI_DAILY_BASE : aiBaseOverride) + aiSafeInt(quota.bonus, 0, MAX_GAME_BONUS)
   );
 }
 
-// هزینه‌ی هر سؤال داخل شناسه‌ی رزرو ذخیره می‌شود (k3_...) تا ساختار دیتابیس عوض نشود.
-// حالت کم = ۱، متوسط = ۳، حداکثر = ۵.
-const AI_MAX_COST = 5;
+const AI_MAX_COST = 20;
 
-function aiCostFromId(id) {
-  const m = /^k([1-9])_/.exec(String(id || ""));
-  return m ? Math.min(AI_MAX_COST, Number(m[1])) : 1;
-}
-
-function aiPendingCost(quota) {
-  return Object.keys(quota.pending || {}).reduce((sum, id) => sum + aiCostFromId(id), 0);
-}
-
-function aiPublicQuota(quota) {
-  const pendingCost = aiPendingCost(quota);
+function aiPublicQuota(quota, paid = 0) {
   const limit = aiLimit(quota);
   const used = aiSafeInt(quota.used, 0, AI_DAILY_MAX);
-  return {
-    day: quota.day,
-    used,
-    bonus: aiSafeInt(quota.bonus, 0, MAX_GAME_BONUS),
-    bought: aiSafeInt(quota.bought, 0, MAX_COIN_BUY),
-    limit,
-    pending: pendingCost,
-    remaining: Math.max(0, limit - used - pendingCost)
-  };
+  const free = Math.max(0, limit - used);
+  const bought = liveSafeCharge(paid);
+  return { day: quota.day, used, bonus: quota.bonus, limit, free, paid: bought, remaining: free + bought };
+}
+
+async function aiReadPaid() {
+  return liveSafeCharge((await get(profileRef(getSavedName(), "liveCharge"))).val());
 }
 
 function aiQuotaRef() {
@@ -4884,119 +4852,77 @@ async function assertAllowed(what) {
 }
 
 function aiUnlimitedQuota() {
-  return { day: aiDayKey(), used: 0, bonus: 0, limit: 999999, pending: 0, remaining: 999999, unlimited: true };
+  return { day: aiDayKey(), used: 0, bonus: 0, limit: 999999, free: 999999, paid: 0, remaining: 999999, unlimited: true };
 }
 
 export async function getAIQuota() {
   if (await aiIsUnlimited()) return aiUnlimitedQuota();
-  await getMyAccess(); // سهمیه‌ی پایه‌ی این کاربر
+  await getMyAccess(); // هدیه‌ی روزانه‌ی این کاربر
   const day = aiDayKey();
-  const now = Date.now();
-  const result = await runTransaction(aiQuotaRef(), cur => aiCleanQuota(cur, day, now));
-  if (!result.committed) throw new Error("خواندن سهمیه انجام نشد.");
-  return aiPublicQuota(result.snapshot.val() || aiNewQuota(day));
+  const result = await runTransaction(aiQuotaRef(), cur => aiCleanQuota(cur, day));
+  if (!result.committed) throw new Error("خواندن شارژ انجام نشد.");
+  return aiPublicQuota(result.snapshot.val() || aiNewQuota(day), await aiReadPaid());
 }
 
-// اطلاعات فروشگاه سؤال: موجودی سکه و تعداد خرید امروز.
-export async function getAIShopInfo() {
-  const username = getSavedName();
-  const base = { coins: 0, bought: 0, price: AI_QUESTION_COIN_PRICE, max: MAX_COIN_BUY };
-  if (!currentUid() || !username) return base;
-  // موجودی سکه مستقل از سهمیه خوانده می‌شود تا خطای سهمیه جلوی نمایش سکه‌ها را نگیرد.
-  const [coinsSnap, quota] = await Promise.all([
-    get(profileRef(username, "coins")),
-    getAIQuota().catch((e) => { console.warn("AI quota read failed:", e); return null; })
-  ]);
-  return {
-    ...base,
-    coins: Math.max(0, Math.floor(Number(coinsSnap.val()) || 0)),
-    bought: quota ? aiSafeInt(quota.bought, 0, MAX_COIN_BUY) : 0,
-    quotaOk: !!quota
-  };
-}
+// رزروهای همین صفحه: شناسه → مقداری که از هدیه‌ی امروز و از شارژ خریده‌شده برداشته شده
+const aiReservations = new Map();
 
-// خرید یک سؤال با سکه. کم‌شدن سکه و اضافه‌شدن سؤال در یک تراکنش روی پروفایل انجام می‌شود،
-// پس یا هر دو اتفاق می‌افتند یا هیچ‌کدام.
-export async function buyAIQuestionWithCoins() {
-  if (await aiIsUnlimited()) return { ok: false, reason: "unlimited", quota: aiUnlimitedQuota() };
-  try { await assertAllowed("buy"); } catch (e) { return { ok: false, reason: "no-access", quota: await getAIQuota() }; }
-  aiQuotaRef(); // اگر وارد نشده باشد خطا می‌دهد
-  const username = getSavedName();
-  const day = aiDayKey();
-  const now = Date.now();
-  let result = { ok: false, reason: "unknown" };
-
-  const tx = await runTransaction(profileRef(username), cur => {
-    if (!cur || typeof cur !== "object") {
-      result = { ok: false, reason: "no-profile" };
-      return cur;
-    }
-    const quota = aiCleanQuota(cur.aiQuota, day, now);
-    const coins = Number(cur.coins || 0);
-    if (quota.bought >= MAX_COIN_BUY) {
-      result = { ok: false, reason: "daily-cap" };
-      return cur;
-    }
-    if (!Number.isFinite(coins) || coins < AI_QUESTION_COIN_PRICE) {
-      result = { ok: false, reason: "insufficient" };
-      return cur;
-    }
-    cur.coins = coins - AI_QUESTION_COIN_PRICE;
-    quota.bought += 1;
-    cur.aiQuota = quota;
-    result = { ok: true, reason: "bought" };
-    return cur;
+async function aiAddFree(day, delta) {
+  const tx = await runTransaction(aiQuotaRef(), cur => {
+    const quota = aiCleanQuota(cur, aiDayKey());
+    if (quota.day === day) quota.used = Math.max(0, quota.used - delta);
+    return quota;
   });
-
-  if (!tx.committed) throw new Error("خرید انجام نشد.");
-  const val = tx.snapshot.val() || {};
-  return {
-    ...result,
-    coins: Math.max(0, Math.floor(Number(val.coins) || 0)),
-    quota: aiPublicQuota(aiCleanQuota(val.aiQuota, day, now))
-  };
+  return tx.snapshot.val();
 }
 
-// پیش از صدا زدن Worker یک سؤال رزرو می‌شود تا دو تب هم‌زمان یک سؤال را خرج نکنند.
+// پیش از صدا زدن Worker شارژ کم می‌شود (تا دو تب هم‌زمان یک شارژ را خرج نکنند) و اگر کار ناموفق بود برمی‌گردد.
 export async function reserveAIQuestion(cost = 1) {
   if (await aiIsUnlimited()) return { id: "unlimited_" + aiMakeId(), quota: aiUnlimitedQuota() };
   await assertAllowed("assistant"); // مسدود یا بسته: خطای ACCESS_DENIED
-  await getMyAccess(); // سهمیه‌ی پایه‌ی این کاربر را به‌روز می‌کند
+  await getMyAccess();
+  const need = aiSafeInt(cost, 1, AI_MAX_COST);
   const day = aiDayKey();
-  const now = Date.now();
-  const safeCost = aiSafeInt(cost, 1, AI_MAX_COST);
-  const reservationId = `k${safeCost}_${aiMakeId()}`;
-  const result = await runTransaction(aiQuotaRef(), cur => {
-    const quota = aiCleanQuota(cur, day, now);
-    if (quota.used + aiPendingCost(quota) + safeCost > aiLimit(quota)) return;
-    quota.pending[reservationId] = now;
+  const username = getSavedName();
+  let free = 0;
+  const q = await runTransaction(aiQuotaRef(), cur => {
+    const quota = aiCleanQuota(cur, day);
+    free = Math.min(need, Math.max(0, aiLimit(quota) - quota.used));
+    quota.used += free;
     return quota;
   });
-
-  if (!result.committed) {
-    const error = new Error("سهمیه امروزت تمام شده است.");
-    error.code = "AI_QUOTA_EXHAUSTED";
-    throw error;
+  if (!q.committed) throw new Error("خواندن شارژ انجام نشد.");
+  const paid = need - free;
+  if (paid > 0) {
+    let ok = false;
+    const tx = await runTransaction(profileRef(username, "liveCharge"), cur => {
+      ok = false;
+      if (cur === null) return cur; // هنوز مقدار سرور نرسیده یا شارژی نیست
+      if (liveSafeCharge(cur) < paid) return cur;
+      ok = true;
+      return liveSafeCharge(cur) - paid;
+    });
+    if (!tx.committed || !ok) {
+      if (free) await aiAddFree(day, free);
+      const error = new Error("شارژ کافی نیست.");
+      error.code = "AI_QUOTA_EXHAUSTED";
+      throw error;
+    }
   }
-
-  return { id: reservationId, quota: aiPublicQuota(result.snapshot.val()) };
+  const id = aiMakeId();
+  aiReservations.set(id, { day, free, paid });
+  return { id, quota: await getAIQuota() };
 }
 
-// success=true سؤال را مصرف می‌کند؛ false رزرو را آزاد می‌کند.
+// success=true شارژ مصرف‌شده می‌ماند؛ false آن را برمی‌گرداند.
 export async function finishAIQuestion(reservationId, success) {
-  if (!reservationId) return getAIQuota();
-  if (String(reservationId).startsWith("unlimited_")) return aiUnlimitedQuota();
-  const day = aiDayKey();
-  const now = Date.now();
-  const result = await runTransaction(aiQuotaRef(), cur => {
-    const quota = aiCleanQuota(cur, day, now);
-    if (!Object.prototype.hasOwnProperty.call(quota.pending, reservationId)) return quota;
-    delete quota.pending[reservationId];
-    if (success) quota.used = Math.min(aiLimit(quota), quota.used + aiCostFromId(reservationId));
-    return quota;
-  });
-  if (!result.committed) throw new Error("ثبت مصرف سهمیه انجام نشد.");
-  return aiPublicQuota(result.snapshot.val());
+  const r = aiReservations.get(reservationId);
+  aiReservations.delete(reservationId);
+  if (r && !success) {
+    if (r.free) await aiAddFree(r.day, r.free);
+    if (r.paid) await runTransaction(profileRef(getSavedName(), "liveCharge"), cur => liveSafeCharge(cur) + r.paid);
+  }
+  return getAIQuota();
 }
 
 // فراخوانی از مسیر پایان موفق بازی تک‌نفره؛ runId تکرار را بی‌اثر می‌کند.
@@ -5014,11 +4940,11 @@ export async function awardAIQuestionForSoloGame(gameId, score, runId) {
   let granted = false;
 
   const result = await runTransaction(aiQuotaRef(), cur => {
-    const quota = aiCleanQuota(cur, day, now);
+    const quota = aiCleanQuota(cur, day);
     granted = false;
     if (Object.prototype.hasOwnProperty.call(quota.rewards, rewardKey)) return quota;
     if (quota.bonus >= MAX_GAME_BONUS) return quota;
-    quota.bonus += 1;
+    quota.bonus = Math.min(MAX_GAME_BONUS, quota.bonus + SOLO_REWARD);
     quota.rewards[rewardKey] = now;
     granted = true;
     return quota;
@@ -5028,7 +4954,7 @@ export async function awardAIQuestionForSoloGame(gameId, score, runId) {
   return {
     awarded: granted,
     reason: granted ? "awarded" : "already-claimed-or-daily-cap",
-    quota: aiPublicQuota(result.snapshot.val())
+    quota: aiPublicQuota(result.snapshot.val(), await aiReadPaid())
   };
 }
 
@@ -5042,7 +4968,7 @@ async function maybeAwardSoloBonus(gameId) {
 }
 
 // ============================================================
-// شارژ لایو (مکالمه‌ی صوتی دستیار): هر ۱ سکه = ۳ شارژ، و هر کلمه‌ای که در مکالمه گفته یا خوانده می‌شود ۱ شارژ مصرف می‌کند.
+// شارژ خریده‌شده‌ی دستیار (برای همه‌ی کارها): هر ۱ سکه = ۳ شارژ.
 // profiles/{نام}/liveCharge = شارژ باقی‌مانده. ادمین (نامحدود) شارژ لازم ندارد.
 // ============================================================
 
@@ -5092,22 +5018,11 @@ export async function buyLiveCharge(coinsToSpend) {
   });
   if (!tx.committed) throw new Error("خرید انجام نشد.");
   if (result.ok) {
-    try { await logTransaction(username, { type: "purchase", amount: -spend, note: "خرید شارژ لایو" }); } catch (e) { /* ثبت تاریخچه اختیاری است */ }
+    try { await logTransaction(username, { type: "purchase", amount: -spend, note: "خرید شارژ دستیار" }); } catch (e) { /* ثبت تاریخچه اختیاری است */ }
   }
   const val = tx.snapshot.val() || {};
   return { ...result, coins: Math.max(0, Math.floor(Number(val.coins) || 0)), charge: liveSafeCharge(val.liveCharge) };
 }
-
-// مصرف شارژ (تعداد کلمه). موجودی باقی‌مانده را برمی‌گرداند (ادمین: null = نامحدود).
-export async function spendLiveCharge(words) {
-  if (await aiIsUnlimited()) return null;
-  const username = getSavedName();
-  if (!currentUid() || !username) return 0;
-  const spend = Math.max(0, Math.min(5000, Math.floor(Number(words) || 0)));
-  const tx = await runTransaction(profileRef(username, "liveCharge"), cur => Math.max(0, liveSafeCharge(cur) - spend));
-  return liveSafeCharge(tx.snapshot.val());
-}
-
 
 // ============================================================
 // پاک‌سازی خودکار اتاق‌ها (از طرف کلاینت)

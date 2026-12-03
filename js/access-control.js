@@ -24,7 +24,7 @@ export const ACCESS_KEYS = Object.freeze({
   images: { label: "عکس در چت", kind: "bool" },
   think: { label: "حالت تفکر", kind: "bool" },
   buy: { label: "خرید با سکه", kind: "bool" },
-  limit: { label: "سهمیه‌ی روزانه", kind: "limit" },
+  limit: { label: "شارژ رایگان روزانه", kind: "limit" },
   block: { label: "مسدودی", kind: "hours" }
 });
 
@@ -184,7 +184,7 @@ export function describeValue(key, value) {
   const spec = ACCESS_KEYS[key];
   if (!spec) return "";
   if (spec.kind === "bool") return onOff(value === true);
-  if (spec.kind === "limit") return value === null ? "پیش‌فرض (۵ سؤال)" : `${value} سؤال (فقط امروز)`;
+  if (spec.kind === "limit") return value === null ? "پیش‌فرض (۳۰ شارژ)" : `${value} شارژ رایگان (فقط امروز)`;
   return value > 0 ? `${value} ساعت` : "بدون مسدودی";
 }
 
@@ -201,7 +201,7 @@ export function describeAccess(access, now = Date.now()) {
     `عکس در چت: ${onOff(access.images)}`,
     `حالت تفکر: ${onOff(access.think)}`,
     `خرید با سکه: ${onOff(access.buy)}`,
-    `سهمیه‌ی روزانه: ${access.dailyLimit === null ? "پیش‌فرض" : access.dailyLimit}`
+    `شارژ رایگان روزانه: ${access.dailyLimit === null ? "پیش‌فرض" : access.dailyLimit}`
   ];
   if (access.blocked) {
     const left = Math.max(1, Math.ceil((access.blockedUntil - now) / 3600_000));
