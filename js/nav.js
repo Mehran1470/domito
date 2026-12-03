@@ -75,6 +75,29 @@
     });
   }
 
+  // صفحهٔ دستیار: نوار پایین جمع است؛ دکمهٔ فلش آن را بالا می‌آورد و بعد از ۵ ثانیه بی‌کاری دوباره می‌رود پایین
+  const peek = document.getElementById("navPeek");
+  if (peek) {
+    let hideTimer = null;
+    const credit = document.getElementById("dnCredit");
+    if (credit) { credit.style.margin = "0"; credit.style.padding = "0 12px 4px"; credit.style.flex = "none"; }
+    const show = (open) => {
+      clearTimeout(hideTimer);
+      nav.classList.toggle("dn-tucked", !open);
+      nav.inert = !open;
+      peek.setAttribute("aria-expanded", String(open));
+      document.body.style.paddingBottom = open ? "100px" : "env(safe-area-inset-bottom)";
+      if (open) hideTimer = setTimeout(() => show(false), 5000);
+    };
+    peek.addEventListener("click", () => show(nav.classList.contains("dn-tucked")));
+    ["pointerdown", "pointerup", "focusin"].forEach((ev) => nav.addEventListener(ev, () => show(true)));
+    setTimeout(() => {
+      if (peek.getAttribute("aria-expanded") === "true") return; // کاربر زودتر فلش را زده
+      show(false);
+      document.body.style.transition = "padding-bottom .3s ease";
+    }, 350);
+  }
+
   // وقتی صفحهٔ ورود/ثبت‌نام باز است نوار پایین نشان داده نشود
   const auth = document.getElementById("authCard");
   if (auth) {

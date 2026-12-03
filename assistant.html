@@ -506,6 +506,17 @@ textarea::placeholder{color:var(--muted)}
  pointer-events:none;transition:.25s;z-index:100000;
 }
 #toast.show{opacity:1}
+
+/* دکمه‌ی فلش: نوار پایین را موقت بالا می‌آورد */
+#navPeek{font-size:22px;background:var(--line);color:var(--text)}
+#navPeek span{display:inline-block;transition:transform .3s}
+#navPeek[aria-expanded="true"] span{transform:rotate(180deg)}
+
+/* عکس ساخته‌شده */
+.genimg{margin-top:6px;width:min(100%,320px)}
+.genimg img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:16px;border:1px solid var(--line);background:var(--panel2)}
+.genimg a{display:inline-block;margin-top:6px;padding:7px 14px;border-radius:12px;font-size:12.5px;text-decoration:none;color:var(--text);background:var(--panel2);border:1px solid var(--line)}
+.genimg p{margin:0;font-size:12.5px;color:var(--muted)}
 </style>
 
 <link rel="stylesheet" href="css/nav.css">
@@ -544,7 +555,7 @@ form{border-radius:22px;background:#ffffff12;border-color:#ffffff22}
 
 <header>
  <div class="brand">
-  <a class="icon" href="index.html" title="بازگشت" style="font-size:22px">→</a>
+  <button type="button" class="icon" id="navPeek" title="منوی پایین" aria-label="نمایش منوی پایین" aria-expanded="false"><span>↑</span></button>
   <div class="logo">🎲</div>
   <div class="titles">
    <h1 id="convTitle">دستیار دومیتو</h1>
@@ -744,6 +755,7 @@ import {
 import {
  readAccess, assistantGate, describeAccess, describeChange, parseAdminCommand
 } from "./js/access-control.js";
+import { detectImageRequest, saveImage, loadImage } from "./js/ai-image.js";
 
 // ======================================
 // ارتفاع واقعی ناحیه‌ی قابل‌دیدن (برای مرورگرهایی که 100dvh را درست حساب نمی‌کنند)
@@ -776,14 +788,14 @@ const MAX_MSGS = 80;
 const CONTEXT_MSGS = 16;
 
 const BASE_PROMPT =
- "تو دستیار هوشمند دومیتو هستی، یک سالن مینی‌گیم آنلاین فارسی. فارسی و انگلیسی بلدی و به زبانی جواب می‌دهی که کاربر نوشته.";
+ "تو دستیار هوشمند دومیتو هستی، یک سالن مینی‌گیم آنلاین فارسی. فارسی و انگلیسی بلدی و به زبانی جواب می‌دهی که کاربر نوشته. دومیتو می‌تواند با هوش مصنوعی عکس بسازد: اگر کاربر درباره‌اش پرسید، بگو بنویسد مثلاً «عکس یه گربه بساز»؛ نگو که ساختن عکس ممکن نیست.";
 
 const PERSONAS = {
  friend: {
   name:"دوست دومیتو", icon:"😄",
   prompt:"دوستانه، شوخ‌طبع و صمیمی جواب بده.",
   hello:"هر چی می‌خوای بپرس: ایده بازی، معما، کوییز یا هر چیز دیگه. می‌تونی عکس یا فایل هم بفرستی.",
-  chips:["یه بازی گروهی پیشنهاد بده","یه جوک بامزه بگو","۵ تا سؤال کوییز بپرس ازم"]
+  chips:["عکس یه گربه‌ی فضانورد بساز","یه بازی گروهی پیشنهاد بده","یه جوک بامزه بگو","۵ تا سؤال کوییز بپرس ازم"]
  },
  gm: {
   name:"گیم‌مستر", icon:"🎲",
@@ -1918,6 +1930,7 @@ function renderConversation(){
   const isUser = m.role === "user";
   const { row, msg } = makeRow(isUser ? "user" : "ai", isUser ? m.content : render(m.content), !isUser);
   if(isUser) msg.textContent = m.content;
+  if(!isUser && m.gen) row.appendChild(makeGenerated(m.gen));
   if(!isUser && m.images && m.images.length) row.appendChild(makeGallery(cleanImages(m.images)));
   if(!isUser && Array.isArray(m.shop)){
    m.shop.filter(c => SHOP_CATEGORIES.some(x => x.id === c)).slice(0, SHOP_CATEGORIES.length)
@@ -2949,6 +2962,86 @@ function typewrite(box, text){
  });
 }
 
+// ======================================
+// ساخت عکس
+// ======================================
+
+function makeGenerated(gen){
+ const box = document.createElement("div");
+ box.className = "genimg";
+ const img = document.createElement("img");
+ img.alt = String(gen.prompt || "عکس ساخته‌شده");
+ box.appendChild(img);
+ loadImage(gen.id).then(url => {
+  if(!url){
+   box.innerHTML = "<p>این عکس دیگه روی گوشی نیست؛ دوباره بسازش.</p>";
+   return;
+  }
+  img.onload = () => scrollDown(false);
+  img.src = url;
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "domito-" + gen.id + ".jpg";
+  a.textContent = "⬇️ ذخیره‌ی عکس";
+  box.appendChild(a);
+ });
+ return box;
+}
+
+async function runImagine(reservationId, request){
+ setBusy(true);
+ setStatus("در حال ساختن عکس...", "busy");
+ const { row, msg } = addTyping();
+ const ctrl = new AbortController();
+ abortCtrl = ctrl;
+ let timedOut = false;
+ const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 90000);
+ let success = false;
+ let failedStatus = false;
+
+ try{
+  const res = await fetch(API, {
+   method:"POST",
+   headers:{ "Content-Type":"application/json" },
+   body:JSON.stringify({ imagine:true, prompt:request }),
+   signal:ctrl.signal
+  });
+  const data = await res.json().catch(() => ({}));
+  if(!res.ok) throw new Error(data.error || "HTTP " + res.status);
+  if(!data.image) throw new Error("عکسی ساخته نشد");
+  const id = await saveImage("data:image/jpeg;base64," + data.image);
+  conv.messages.push({ role:"assistant", content:"اینم عکسی که خواستی 🎨", t:Date.now(), think:"low", search:false, gen:{ id, prompt:String(data.prompt || "").slice(0, 300) } });
+  persistCurrent();
+  success = true;
+ }catch(err){
+  row.remove();
+  const stoppedByUser = err.name === "AbortError" && !timedOut;
+  let text;
+  if(stoppedByUser) text = "ساخت عکس متوقف شد.";
+  else if(err.name === "AbortError") text = "ساخت عکس خیلی طول کشید. دوباره امتحان کن.";
+  else if(err.name === "TypeError") text = "اتصال برقرار نشد. اینترنتت رو بررسی کن.";
+  else text = "خطا: " + err.message;
+  addRetryBubble(text);
+  failedStatus = !stoppedByUser;
+ }
+ clearTimeout(timer);
+ abortCtrl = null;
+
+ // فقط عکس موفق سهمیه مصرف می‌کند.
+ try{
+  quotaState = await finishAIQuestion(reservationId, success);
+  updateQuotaDisplay();
+ }catch(qe){
+  console.error("AI quota finish:", qe);
+ }
+
+ setBusy(false);
+ if(liveMode) liveHold = true;
+ if(success) renderConversation();
+ if(failedStatus) setStatus("خطا در ساخت عکس", "err");
+ if(liveMode){ if(success) await liveAfterReply(); else { liveHold = false; setTimeout(liveListen, 800); } }
+}
+
 async function runAssistant(reservationId, lastContent, mode, search){
  mode = THINK[mode] ? mode : "low";
  search = !!search;
@@ -3127,13 +3220,18 @@ $("form").addEventListener("submit", async e => {
 
  await refreshAccess();
  if(!applyAccessGate()){ toast(GATE_TEXT[assistantGate(myAccess).reason]); return; }
- const mode = can("think") ? thinkMode : "low";
- const search = searchOn && can("web");
+ // «عکس یه گربه بساز»: ساخت عکس (۱ سؤال از سهمیه). حالت تفکر و جستجو برای پیام بعدی می‌ماند.
+ const imagine = !pending.length && detectImageRequest(text);
+ if(imagine && !can("images")){ toast("ساخت عکس برای حساب تو بسته شده."); return; }
+ const mode = !imagine && can("think") ? thinkMode : "low";
+ const search = !imagine && searchOn && can("web");
  const reservationId = await tryReserve(THINK[mode].cost);
  if(!reservationId) return;
- thinkMode = "low";
- searchOn = false;
- renderThinkBar();
+ if(!imagine){
+  thinkMode = "low";
+  searchOn = false;
+  renderThinkBar();
+ }
 
  const atts = pending;
  pending = [];
@@ -3171,7 +3269,8 @@ $("form").addEventListener("submit", async e => {
  updateHeader();
  scrollDown(true);
 
- await runAssistant(reservationId, Array.isArray(content) ? content : null, mode, search);
+ if(imagine) await runImagine(reservationId, text);
+ else await runAssistant(reservationId, Array.isArray(content) ? content : null, mode, search);
 });
 
 async function regenerate(){
@@ -3180,7 +3279,10 @@ async function regenerate(){
  if(!canSendMessage()){ showLimitMessage(); return; }
  // پاسخ دوباره با همان حالت تفکر قبلی انجام می‌شود (و همان هزینه را دارد).
  const prev = conv.messages[conv.messages.length - 1];
- const mode = THINK[prev.think] ? prev.think : (THINK[lastThink] ? lastThink : "low");
+ const asked = [...conv.messages].reverse().find(m => m.role === "user");
+ const imagine = !!asked && detectImageRequest(asked.content) && !/\n?\[(عکس|فایل): /.test(asked.content);
+ if(imagine && !can("images")){ toast("ساخت عکس برای حساب تو بسته شده."); return; }
+ const mode = imagine ? "low" : THINK[prev.think] ? prev.think : (THINK[lastThink] ? lastThink : "low");
  const search = prev.role === "assistant" && "search" in prev ? !!prev.search : lastSearch;
  if(mode !== "low"){
   if(!quotaState.unlimited && quotaRemaining() < THINK[mode].cost){
@@ -3201,7 +3303,8 @@ async function regenerate(){
  // renderConversation بالا برای پیام بی‌پاسخ حباب خطا می‌گذارد؛ آن را برمی‌داریم.
  const last = chat.lastElementChild;
  if(last && last.querySelector(".msg.error")) last.remove();
- await runAssistant(reservationId, null, mode, search);
+ if(imagine) await runImagine(reservationId, String(asked.content));
+ else await runAssistant(reservationId, null, mode, search);
 }
 
 // ======================================

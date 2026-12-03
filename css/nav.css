@@ -29,3 +29,7 @@
 #dnNav a.on svg{animation:dnPop .45s cubic-bezier(.2,1.4,.4,1) both}
 @keyframes dnPop{from{transform:translateY(5px) scale(.8)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none}}
+
+/* نوار جمع‌شده (صفحهٔ دستیار) */
+#dnNav{transition:transform .35s cubic-bezier(.2,.9,.25,1),visibility .35s}
+#dnNav.dn-tucked{transform:translateY(170%);visibility:hidden}
