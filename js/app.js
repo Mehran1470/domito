@@ -5025,6 +5025,54 @@ export async function buyLiveCharge(coinsToSpend) {
 }
 
 // ============================================================
+// هدیه‌ی شارژ به دوست (از داخل چت). اول از شارژ خریده‌شده‌ی فرستنده کم می‌شود،
+// گیرنده با دکمهٔ «دریافت» آن را به حساب خودش می‌ریزد (هر هدیه فقط یک بار).
+// ============================================================
+
+export const GIFT_OPTIONS = [5, 10, 30, 50, 100];
+export const GIFT_MAX = 100;
+
+export async function takeGiftCharge(amount) {
+  if (!GIFT_OPTIONS.includes(amount)) return { ok: false, reason: "bad-amount" };
+  const username = getSavedName();
+  if (!currentUid() || !username) return { ok: false, reason: "no-user" };
+  if (await aiIsUnlimited()) return { ok: true, taken: 0 };
+  let ok = false;
+  const tx = await runTransaction(profileRef(username, "liveCharge"), cur => {
+    ok = false;
+    if (cur === null) return cur;
+    const have = liveSafeCharge(cur);
+    if (have < amount) return;
+    ok = true;
+    return have - amount;
+  });
+  return tx.committed && ok ? { ok: true, taken: amount } : { ok: false, reason: "insufficient" };
+}
+
+export async function refundGiftCharge(amount) {
+  if (!amount) return;
+  await runTransaction(profileRef(getSavedName(), "liveCharge"), cur => liveSafeCharge(cur) + amount);
+}
+
+export async function claimChargeGift(giftId, amount) {
+  const username = getSavedName();
+  if (!currentUid() || !username) return { ok: false, reason: "no-user" };
+  if (!Number.isInteger(amount) || amount < 1 || amount > GIFT_MAX) return { ok: false, reason: "bad-amount" };
+  let result = { ok: false, reason: "no-profile" };
+  const tx = await runTransaction(profileRef(username), cur => {
+    if (!cur || typeof cur !== "object") { result = { ok: false, reason: "no-profile" }; return cur; }
+    if (cur.dmGifts && cur.dmGifts[giftId]) { result = { ok: false, reason: "claimed" }; return cur; }
+    const have = liveSafeCharge(cur.liveCharge);
+    if (have + amount > LIVE_MAX_CHARGE) { result = { ok: false, reason: "max" }; return cur; }
+    cur.liveCharge = have + amount;
+    cur.dmGifts = { ...(cur.dmGifts || {}), [giftId]: true };
+    result = { ok: true };
+    return cur;
+  });
+  return tx.committed ? result : { ok: false, reason: "failed" };
+}
+
+// ============================================================
 // پاک‌سازی خودکار اتاق‌ها (از طرف کلاینت)
 // اتاق فقط وقتی پاک می‌شود که هیچ بازیکنی در آن نباشد؛
 // قانون دیتابیس هم همین را تضمین می‌کند، پس رقابت دو نفره بی‌خطر است.

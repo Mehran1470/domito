@@ -405,7 +405,8 @@ async function boot() {
       const a = document.createElement("a");
       a.className = "dmUnread";
       const last = [...sources.dm].sort((x, y) => y.at - x.at)[0];
-      a.href = last.url; a.textContent = "💬 " + last.title;
+      const many = sources.dm.length > 1;
+      a.href = many ? "./chat.html" : last.url; a.textContent = "💬 " + (many ? sources.dm.length.toLocaleString("fa-IR") + " گفتگوی نخوانده" : last.title);
       a.style.cssText = "position:fixed;top:12px;left:12px;z-index:9500;max-width:70vw;padding:9px 14px;border-radius:999px;background:linear-gradient(135deg,#7c5cff,#ff4d8d);color:#fff;font:800 12.5px Vazirmatn,Tahoma,sans-serif;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 8px 24px #0008";
       document.body.appendChild(a);
     }
