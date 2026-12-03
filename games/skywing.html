@@ -2568,7 +2568,7 @@ function speak(text, key, cd = 6) {
   } catch (_) {}
 }
 let noteTimer = 0;
-function notify(text) { const n = document.getElementById('note'); if (!n) return; n.textContent = text; n.style.opacity = 1; clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.style.opacity = 0; }, 2600); }
+function notify(text) { return; /* on-screen notices removed */ const n = document.getElementById('note'); if (!n) return; n.textContent = text; n.style.opacity = 1; clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.style.opacity = 0; }, 2600); }
 let cpuMs = 0;
 (function () {
   try { const e = gl.getExtension('WEBGL_debug_renderer_info'); SYS.gpu = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch (_) {}
@@ -2876,7 +2876,7 @@ function setNpcFire(on) {
   const t = who() + (on ? ': جت‌های NPC حالا موشک می‌زنن' : ': جت‌های NPC دیگه موشک نمی‌زنن'); notify(t); announceAll('{name}، ' + t);
 }
 let annT = 0;
-function announceAll(body) { const now = Date.now(); if (now - annT < 8000 || !window.__skyAnnounce) return; annT = now; try { window.__skyAnnounce('دومیتو', body); } catch (_) {} }
+function announceAll(body) { return; /* announcements to everyone removed */ const now = Date.now(); if (now - annT < 8000 || !window.__skyAnnounce) return; annT = now; try { window.__skyAnnounce('دومیتو', body); } catch (_) {} }
 function stepDrones(dt) {
   if (prefs.npc === false) return;
   const s = sim;
