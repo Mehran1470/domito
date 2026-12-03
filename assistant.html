@@ -512,10 +512,24 @@ textarea::placeholder{color:var(--muted)}
 #navPeek span{display:inline-block;transition:transform .3s}
 #navPeek[aria-expanded="true"] span{transform:rotate(180deg)}
 
+/* گالری من */
+#openGallery{margin:0 14px 8px;height:40px;border-radius:12px;font-size:13px;background:var(--panel2);border:1px solid var(--line);color:var(--text)}
+#myGallery{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;background:var(--bg);padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+#myGallery[hidden],#galView[hidden]{display:none}
+.gal-head{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;flex:none}
+.gal-head h3{margin:0;font-size:17px}
+#galGrid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;align-content:start;padding-top:10px}
+#galGrid button{padding:0;background:var(--panel2);border-radius:14px;overflow:hidden;aspect-ratio:1}
+#galGrid img{display:block;width:100%;height:100%;object-fit:cover}
+#galGrid p{grid-column:1/-1;text-align:center;color:var(--muted);font-size:13px;line-height:2;padding:30px 10px}
+#galView{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;background:var(--bg)}
+#galView img{max-width:100%;max-height:70%;border-radius:16px}
+.genbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.genbtns a,.genbtns button{padding:8px 14px;border-radius:12px;font-size:12.5px;text-decoration:none;color:var(--text);background:var(--panel2);border:1px solid var(--line)}
+
 /* عکس ساخته‌شده */
 .genimg{margin-top:6px;width:min(100%,320px)}
 .genimg img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:16px;border:1px solid var(--line);background:var(--panel2)}
-.genimg a{display:inline-block;margin-top:6px;padding:7px 14px;border-radius:12px;font-size:12.5px;text-decoration:none;color:var(--text);background:var(--panel2);border:1px solid var(--line)}
 .genimg p{margin:0;font-size:12.5px;color:var(--muted)}
 </style>
 
@@ -598,12 +612,19 @@ form{border-radius:22px;background:#ffffff12;border-color:#ffffff22}
 
 <div id="scrim"></div>
 
+<div id="myGallery" hidden role="dialog" aria-label="گالری من">
+ <div class="gal-head"><h3>🖼 گالری من</h3><button type="button" class="icon" id="closeGallery" title="بستن">✕</button></div>
+ <div id="galGrid"></div>
+ <div id="galView" hidden></div>
+</div>
+
 <aside id="drawer" aria-label="گفتگوها">
  <div class="dr-head">
   <h3>گفتگوها</h3>
   <button class="icon" id="closeDrawer">✕</button>
  </div>
  <button id="newChat" type="button">➕ گفتگوی جدید</button>
+ <button id="openGallery" type="button">🖼 گالری من</button>
  <input id="convSearch" type="search" placeholder="جستجو در گفتگوها...">
  <div id="convList"></div>
  <div class="dr-foot">
@@ -2979,14 +3000,77 @@ function makeGenerated(gen){
   }
   img.onload = () => scrollDown(false);
   img.src = url;
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "domito-" + gen.id + ".jpg";
-  a.textContent = "⬇️ ذخیره‌ی عکس";
-  box.appendChild(a);
+  box.appendChild(imageButtons(gen.id, url));
  });
  return box;
 }
+
+function imageButtons(id, url){
+ const bar = document.createElement("div");
+ bar.className = "genbtns";
+ const a = document.createElement("a");
+ a.href = url;
+ a.download = "domito-" + id + ".jpg";
+ a.textContent = "⬇️ ذخیره‌ی عکس";
+ const b = document.createElement("button");
+ b.type = "button";
+ b.textContent = "📤 فرستادن به دوست";
+ b.onclick = () => shareImage(id, url);
+ bar.append(a, b);
+ return bar;
+}
+
+// منوی اشتراک‌گذاری خود گوشی؛ اگر مرورگر پشتیبانی نکرد، عکس ذخیره می‌شود تا دستی فرستاده شود.
+async function shareImage(id, url){
+ try{
+  const bytes = Uint8Array.from(atob(url.split(",")[1]), c => c.charCodeAt(0));
+  const file = new File([bytes], "domito-" + id + ".jpg", { type:"image/jpeg" });
+  if(navigator.canShare && navigator.canShare({ files:[file] })){
+   await navigator.share({ files:[file], title:"عکس ساخته‌شده در دومیتو" });
+   return;
+  }
+ }catch(e){
+  if(e.name === "AbortError") return; // کاربر منو را بست
+  console.warn("share:", e);
+ }
+ const a = document.createElement("a");
+ a.href = url; a.download = "domito-" + id + ".jpg";
+ document.body.appendChild(a); a.click(); a.remove();
+ toast("مرورگرت اشتراک مستقیم نداره؛ عکس ذخیره شد، از گالری گوشی بفرستش.");
+}
+
+// گالری: عکس‌های ساخته‌شده در گفتگوهای ذخیره‌شده‌ی همین کاربر، تازه‌ترین اول.
+async function openGallery(){
+ closeAll();
+ const grid = $("galGrid"), view = $("galView");
+ view.hidden = true;
+ grid.innerHTML = "<p>در حال باز کردن…</p>";
+ $("myGallery").hidden = false;
+ const gens = convs.flatMap(c => c.messages).filter(m => m.gen).sort((a, b) => b.t - a.t).map(m => m.gen);
+ const items = (await Promise.all(gens.map(async g => ({ g, url:await loadImage(g.id) })))).filter(x => x.url);
+ grid.innerHTML = items.length ? "" : "<p>هنوز عکسی نساختی.<br>توی چت بنویس: «عکس یه گربه بساز»</p>";
+ items.forEach(({ g, url }) => {
+  const cell = document.createElement("button");
+  cell.type = "button";
+  const img = document.createElement("img");
+  img.src = url; img.alt = g.prompt || "عکس";
+  cell.appendChild(img);
+  cell.onclick = () => {
+   const big = document.createElement("img");
+   big.src = url; big.alt = img.alt;
+   const back = document.createElement("button");
+   back.type = "button"; back.textContent = "↩️ برگشت به گالری";
+   back.onclick = () => { view.hidden = true; };
+   const bar = imageButtons(g.id, url);
+   bar.appendChild(back);
+   view.replaceChildren(big, bar);
+   view.hidden = false;
+  };
+  grid.appendChild(cell);
+ });
+}
+$("openGallery").onclick = openGallery;
+$("closeGallery").onclick = () => { $("myGallery").hidden = true; };
 
 async function runImagine(reservationId, request){
  setBusy(true);
