@@ -2668,7 +2668,7 @@ function engineStep(dt, speed, kts, gh) {
 
 /* ---------- entities ---------- */
 function spawnDrone(i) {
-  const s = sim, a = Math.random() * TAU, d = 2200 + Math.random() * 1500, p = [s.pos[0] + Math.cos(a) * d, Math.max(450, s.pos[1] + 80), s.pos[2] + Math.sin(a) * d];
+  const s = sim, a = Math.random() * TAU, d = 1300 + Math.random() * 900, p = [s.pos[0] + Math.cos(a) * d, Math.max(450, s.pos[1] + 80), s.pos[2] + Math.sin(a) * d];
   const f = vnorm([-Math.cos(a), 0, -Math.sin(a)]); CB.enemies.push({ id: 'd' + i, ai: true, i, name: 'DRONE', pos: p, vel: vscale(f, 150), speed: 150 + i * 12, quat: qid(), alive: true, hp: 1, cd: 5 + Math.random() * 4, ph: Math.random() * 6, rpm: 0.7, ab: false, bank: 0 });
 }
 function entPos(id) { if (id === MP.myId) return sim.dead ? null : sim.pos; const e = CB.enemies.find(x => x.id === id && x.alive); return e ? e.pos : null; }
@@ -2849,8 +2849,8 @@ function stepMissiles(dt) {
     }
     if (m.tg === MP.myId && m.owner !== MP.myId && !s.dead && !s.dying) CB.warnMsl = true;
     m.vel = vscale(dir, spd); m.pos = vadd(m.pos, vscale(m.vel, dt));
-    emit(true, 1, m.pos[0], m.pos[1], m.pos[2], 0, 0, 0, 1.5, 0, 0.1, 1.5, 0.85, 0.4, 0.95, 0);
-    emit(false, 0, m.pos[0], m.pos[1], m.pos[2], -m.vel[0] * 0.02, 0.5, -m.vel[2] * 0.02, 0.8, 3, 1.8, 0.85, 0.85, 0.88, 0.4, 0.4);
+    emit(true, 1, m.pos[0], m.pos[1], m.pos[2], 0, 0, 0, 2.6 + visK(m.pos, 0.008), 0, 0.1, 1.8, 0.8, 0.3, 1, 0);
+    emit(false, 0, m.pos[0], m.pos[1], m.pos[2], -m.vel[0] * 0.02, 0.5, -m.vel[2] * 0.02, 1.2 + visK(m.pos, 0.004), 4, 3.2, 0.92, 0.92, 0.95, 0.65, 0.4);
     let boom = m.age > 10 || m.pos[1] <= groundH(m.pos[0], m.pos[2]) + 0.8, who = null;
     if (!boom && m.age > 0.25) {
       if (m.owner !== MP.myId && !s.dead && !s.dying && vlen(vsub(m.pos, s.pos)) < 28) { boom = true; who = 'me'; }
@@ -2877,6 +2877,7 @@ function setNpcFire(on) {
 }
 let annT = 0;
 function announceAll(body) { return; /* announcements to everyone removed */ const now = Date.now(); if (now - annT < 8000 || !window.__skyAnnounce) return; annT = now; try { window.__skyAnnounce('دومیتو', body); } catch (_) {} }
+const visK = (p, k) => Math.hypot(R.camPos[0] - p[0], R.camPos[1] - p[1], R.camPos[2] - p[2]) * k; // grows glow/trail size with camera distance so far-away things stay visible
 function stepDrones(dt) {
   if (prefs.npc === false) return;
   const s = sim;
@@ -2891,6 +2892,8 @@ function stepDrones(dt) {
     e.bank = lerp(e.bank, clamp(vcross(f, nf)[1] / dt * 0.9, -1.1, 1.1), Math.min(1, dt * 3));
     e.vel = vscale(nf, e.speed); e.pos = vadd(e.pos, vscale(e.vel, dt));
     e.quat = qFromEulerYXZ([Math.asin(clamp(nf[1], -1, 1)), Math.atan2(-nf[0], -nf[2]), e.bank]);
+    { const tail = vsub(e.pos, vscale(nf, 9)); emit(true, 1, tail[0], tail[1], tail[2], 0, 0, 0, 2.2 + visK(e.pos, 0.006), 0, 0.09, 1.6, 0.35, 0.25, 0.9, 0); // red engine glow, visible from far away
+      emit(false, 0, tail[0], tail[1], tail[2], 0, 0.3, 0, 1.6 + visK(e.pos, 0.004), 3, 2.6, 0.95, 0.9, 0.9, 0.55, 0.3); } // white contrail
     e.cd -= dt;
     if (e.cd <= 0 && prefs.npcFire !== false && dist > 500 && dist < 2800 && !s.dead && vdot(nf, vnorm(toP)) > 0.93) { spawnMissile(e.id, vadd(e.pos, [0, -1, 0]), vadd(e.vel, vscale(nf, 60)), MP.myId); e.cd = 9 + Math.random() * 5; say('MISSILE LAUNCH!', 1.6); }
   }
@@ -3359,7 +3362,7 @@ function frame(tms) {
     featureUpdate([0, 0, 0], W.mode === 'chunked');
     UI.loading('اتصال به دومیتو…', 1); const net = await netP; window.__skyNet = net; if (net && net.mode === 'room') { MP.active = true; MP.net = net; MP.myId = net.uid; prefs.mode = 'pvp'; }
     UI.loadDone(); UI.showMenu(); requestAnimationFrame(t => { last = t; frame(t); });
-    if (location.hash === '#dbg') window.__T = { sim: () => sim, CB, MP, G, TEL: () => TEL, IN, UI, hitMe, dropBomb, tryEject, useExtinguisher, damageRandomPart, setNpc, setNpcFire, stepSim };
+    if (location.hash === '#dbg') window.__T = { prefs, spawnDrone, sim: () => sim, CB, MP, G, TEL: () => TEL, IN, UI, hitMe, dropBomb, tryEject, useExtinguisher, damageRandomPart, setNpc, setNpcFire, stepSim };
     window.__done = true;
   } catch (e) { window.__err = e.message + '\n' + e.stack; console.error(e.message, e.stack); const d = document.getElementById('dbg'); if (d) { d.style.display = 'block'; d.textContent = 'ERROR: ' + e.message; } UI.loading('خطا: ' + e.message, 0); }
 })();
