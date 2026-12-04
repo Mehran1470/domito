@@ -38,6 +38,15 @@ header button{flex:none;width:38px;height:38px;font-size:18px;background:#ffffff
 #menu button{width:100%;height:auto;padding:12px;border-radius:14px;font:800 14px Vazirmatn,Tahoma,sans-serif;background:#ffffff1a}
 #menu #mDel{background:#c62f55}
 #editing{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 16px;font-size:12.5px;color:#cfc8ff;border-top:1px solid #ffffff1f}
+#editing span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#typing{flex:none;padding:2px 18px;font-size:12px;color:#b3acdf}
+.quote{display:block;margin-bottom:5px;padding:4px 10px;border-right:3px solid #ffffff99;border-radius:8px;background:#0000002e;font-size:12px;line-height:1.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reacts{display:flex;gap:4px;margin-top:3px;font-size:14px}
+.reacts i{font-style:normal;padding:0 8px;border-radius:12px;background:#0000003d}
+.m.flash{outline:2px solid #ffd166}
+#emojis{display:flex;gap:6px;justify-content:space-between}
+#menu #emojis button{flex:1;padding:8px 0;font-size:21px}
+#menu #emojis button.on{background:#7c5cff}
 #editing button{width:30px;height:30px;font-size:13px;background:#ffffff1a}
 #list{flex:1;min-height:0;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:8px}
 .m{max-width:82%;padding:9px 13px;border-radius:16px;font-size:14.5px;line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -60,12 +69,15 @@ button span{display:inline-block;transform:scaleX(-1)}
  <button id="giftBtn" type="button" aria-label="هدیه‌ی شارژ" title="هدیه‌ی شارژ" hidden disabled>🎁</button>
 </header>
 <div id="list"><div id="info">در حال باز کردن…</div></div>
-<div id="editing" hidden><span>✏️ در حال ویرایش پیام</span><button id="editCancel" type="button" aria-label="لغو ویرایش">✕</button></div>
+<div id="typing" hidden></div>
+<div id="editing" hidden><span id="barText"></span><button id="editCancel" type="button" aria-label="لغو">✕</button></div>
 <form id="form" hidden>
  <textarea id="text" rows="1" maxlength="500" placeholder="پیامت رو بنویس..." disabled></textarea>
  <button id="send" type="submit" disabled aria-label="ارسال"><span>➤</span></button>
 </form>
 <div id="menu" hidden><div>
+ <div id="emojis"></div>
+ <button id="mReply" type="button">↩️ پاسخ</button>
  <button id="mEdit" type="button">✏️ ویرایش</button>
  <button id="mCopy" type="button">📋 کپی متن</button>
  <button id="mDel" type="button">🗑 پاک کردن برای هر دو</button>

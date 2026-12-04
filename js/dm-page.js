@@ -1,7 +1,7 @@
 // گفتگوهای دوستان در یک صفحه: لیست (chat.html) و خود گفتگو (chat.html?user=نام).
 // پیام‌ها در Firebase: dms/{uid کوچک‌تر}/{uid بزرگ‌تر}
 import {
-  db, ref, onValue, set, get, push, update, remove, waitForUser, getSavedName, currentUid, profileRef,
+  db, ref, onValue, set, get, push, update, remove, onDisconnect, waitForUser, getSavedName, currentUid, profileRef,
   getFriendStatus, listenFriends, createRoom, getSavedRoom, joinRoomByCode, inviteFriendToRoom,
   getLiveInfo, takeGiftCharge, refundGiftCharge, claimChargeGift, GIFT_OPTIONS, GIFT_MAX
 } from "./app.js";
@@ -15,7 +15,8 @@ let user, me, myUid, friends = null, claimed = {};
 let current = new URLSearchParams(location.search).get("user") || "";
 let shown = null; // گفتگویی که الان روی صفحه کشیده شده
 let drawn = ""; // اثر انگشت چیزی که کشیده شده، تا بی‌دلیل دوباره ساخته نشود
-let picked = null, editing = null; // پیامی که منویش باز است / در حال ویرایش است
+let picked = null, editing = null, replying = null;
+const EMOJIS = ["❤️", "😂", "👍", "😮", "😢", "🔥"]; // پیامی که منویش باز است / در حال ویرایش است
 
 function info(text) {
   const d = document.createElement("div");
@@ -39,7 +40,7 @@ const ready = () => { const c = chats.get(current); return c && c.ready && !c.er
 // ---------- داده‌ها ----------
 async function watch(name) {
   if (chats.has(name)) return;
-  const c = { name, uid: null, msgs: [], mySeen: 0, hisSeen: 0, ready: false, error: "", off: null, marked: 0 };
+  const c = { name, uid: null, msgs: [], mySeen: 0, hisSeen: 0, ready: false, error: "", off: null, marked: 0, reacts: {}, hisTyping: undefined, typingUntil: 0, timer: 0 };
   chats.set(name, c);
   // خطای گذرا (قطعی اینترنت و مانند آن): چند ثانیه بعد دوباره وصل می‌شویم
   const fail = (text, e) => {
@@ -61,6 +62,15 @@ async function watch(name) {
         .map(([id, m]) => ({ ...m, id })).sort((a, b) => a.at - b.at).slice(-150);
       c.mySeen = Math.max(c.marked, Number((v.seen || {})[myUid]) || 0);
       c.hisSeen = Number((v.seen || {})[c.uid]) || 0;
+      c.reacts = v.reactions || {};
+      // «در حال نوشتن»: فقط تغییرِ تازه حساب می‌شود، نه مقدار مانده از قبل (ساعت دو گوشی ممکن است فرق کند)
+      const t = Number((v.typing || {})[c.uid]) || 0;
+      if (c.hisTyping !== undefined && t !== c.hisTyping) {
+        c.typingUntil = t ? Date.now() + 6000 : 0;
+        clearTimeout(c.timer);
+        if (t) c.timer = setTimeout(showTyping, 6100);
+      }
+      c.hisTyping = t;
       c.ready = true;
       render();
     }, e => fail(explain(e), e));
@@ -89,6 +99,15 @@ function render() {
   input.disabled = send.disabled = $("inviteBtn").disabled = $("giftBtn").disabled = !open;
   document.title = (inChat ? current : "گفتگوها") + " | دومیتو";
   if (inChat) renderChat(); else renderList();
+  showTyping();
+}
+function showTyping() {
+  const c = chats.get(current), box = $("typing");
+  const on = !!c && c.typingUntil > Date.now();
+  if (box.hidden === !on) return;
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 140;
+  box.hidden = !on; box.textContent = on ? `${current} در حال نوشتن…` : "";
+  if (atEnd) list.scrollTop = list.scrollHeight;
 }
 
 function renderList() {
@@ -104,7 +123,7 @@ function renderList() {
     a.href = "./chat.html?user=" + encodeURIComponent(f.name);
     a.addEventListener("click", e => { e.preventDefault(); go(f.name); });
     const ci = el("div", "ci");
-    const preview = !c || !c.ready ? "…" : c.error ? c.error : last ? (last.from === myUid ? "تو: " : "") + last.text : "هنوز پیامی نیست";
+    const preview = c && c.typingUntil > Date.now() ? "در حال نوشتن…" : !c || !c.ready ? "…" : c.error ? c.error : last ? (last.from === myUid ? "تو: " : "") + last.text : "هنوز پیامی نیست";
     ci.append(el("b", "", f.name), el("span", "", preview));
     const side = el("div", "side");
     if (last) side.append(el("div", "", when(last.at)));
@@ -123,7 +142,7 @@ function renderChat() {
   markSeen(c);
   if (!c.msgs.length) return info("هنوز پیامی نیست؛ اولین پیام رو تو بفرست 👋");
   // تغییرهای بی‌ربط (مثلاً آنلاین شدن یک دوست) نباید پیام‌ها را از نو بسازند
-  const print = JSON.stringify([current, c.hisSeen, c.msgs, claimed]);
+  const print = JSON.stringify([current, c.hisSeen, c.msgs, claimed, c.reacts]);
   if (shown === current && print === drawn) return;
   const near = shown !== current || list.scrollHeight - list.scrollTop - list.clientHeight < 140;
   const y = list.scrollTop;
@@ -134,7 +153,22 @@ function renderChat() {
 
 function bubble(c, m) {
   const mine = m.from === myUid;
-  const box = el("div", "m " + (mine ? "me" : "him"), m.text);
+  const box = el("div", "m " + (mine ? "me" : "him"));
+  box.dataset.id = m.id;
+  if (m.reply && m.reply.id) {
+    const orig = c.msgs.find(x => x.id === m.reply.id);
+    const who = m.reply.from === myUid ? "تو" : c.name;
+    const q = el("span", "quote", `↩️ ${who}: ${orig ? orig.text : "پیام پاک شده"}`);
+    q.addEventListener("click", e => {
+      e.stopPropagation();
+      const target = [...list.children].find(x => x.dataset.id === m.reply.id);
+      if (!target) return;
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+      target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1500);
+    });
+    box.append(q);
+  }
+  box.append(document.createTextNode(m.text));
   if (typeof m.room === "string" && /^[A-Z0-9]{3,16}$/.test(m.room)) {
     const b = el("button", "act", mine ? "رفتن به اتاق" : "ورود به اتاق");
     b.type = "button";
@@ -156,6 +190,12 @@ function bubble(c, m) {
     });
     box.append(b);
   }
+  const marks = Object.entries(c.reacts[m.id] || {}).filter(([u, e]) => (u === myUid || u === c.uid) && EMOJIS.includes(e));
+  if (marks.length) {
+    const r = el("div", "reacts");
+    r.append(...marks.map(([, e]) => el("i", "", e)));
+    box.append(r);
+  }
   box.classList.add("tap");
   box.addEventListener("click", e => { if (!e.target.closest("button")) openMenu(c, m); });
   box.append(el("small", "", when(m.at) + (m.edited ? " • ویرایش‌شده" : "") + (mine ? (c.hisSeen >= m.at ? " ✓✓" : " ✓") : "")));
@@ -168,7 +208,7 @@ function go(name) {
   show(name);
 }
 async function show(name) {
-  current = name; shown = null; stopEdit(); closeMenu(); input.value = ""; $("sheet").hidden = true;
+  current = name; shown = null; stopTyping(); stopEdit(); closeMenu(); input.value = ""; $("sheet").hidden = true;
   render();
   if (!name || chats.has(name)) return;
   // گفتگویی که با لینک باز شده و هنوز در لیست دوستان نیامده
@@ -187,13 +227,46 @@ function openMenu(c, m) {
   picked = { c, m };
   $("mEdit").hidden = !mine || !!m.gift || !!m.room;
   $("mDel").hidden = !mine || !!m.gift; // پیام هدیه پاک نمی‌شود تا شارژ گم نشود
+  const current_ = (c.reacts[m.id] || {})[myUid];
+  $("emojis").replaceChildren(...EMOJIS.map(e => {
+    const b = el("button", e === current_ ? "on" : "", e);
+    b.type = "button";
+    b.addEventListener("click", () => react(c, m, e === current_ ? null : e));
+    return b;
+  }));
   $("menu").hidden = false;
+}
+async function react(c, m, emoji) {
+  closeMenu();
+  const r = ref(db, `${dmPath(myUid, c.uid)}/reactions/${m.id}/${myUid}`);
+  try { await (emoji ? set(r, emoji) : remove(r)); }
+  catch (e) { console.error("dm react:", e); alert(changeError(e)); }
 }
 const closeMenu = () => { $("menu").hidden = true; };
 function stopEdit() {
   if (editing) input.value = "";
-  editing = null; $("editing").hidden = true;
+  editing = replying = null; $("editing").hidden = true;
 }
+function bar(text) { $("barText").textContent = text; $("editing").hidden = false; input.focus(); }
+
+// ---------- «در حال نوشتن» ----------
+let typingRef = null, typingAt = 0, typingTimer = 0;
+function stopTyping() {
+  clearTimeout(typingTimer); typingAt = 0;
+  if (typingRef) remove(typingRef).catch(() => {});
+  typingRef = null;
+}
+input.addEventListener("input", () => {
+  const c = ready();
+  if (!c || editing || !input.value.trim()) return stopTyping();
+  clearTimeout(typingTimer); typingTimer = setTimeout(stopTyping, 4000);
+  if (Date.now() - typingAt < 2500) return;
+  typingAt = Date.now();
+  typingRef = ref(db, `${dmPath(myUid, c.uid)}/typing/${myUid}`);
+  onDisconnect(typingRef).remove().catch(() => {});
+  set(typingRef, typingAt).catch(() => {}); // بدون قوانین تازه فقط این نشانه کار نمی‌کند
+});
+addEventListener("pagehide", stopTyping);
 const msgRef = (c, m) => ref(db, `${dmPath(myUid, c.uid)}/messages/${m.id}`);
 // اگر همان پیام هنوز در صندوق خبر دوست است، متن آنجا هم عوض می‌شود
 async function syncInbox(c, m, text) {
@@ -203,7 +276,7 @@ async function syncInbox(c, m, text) {
   } catch (e) { console.warn("dm inbox sync:", e); }
 }
 const changeError = e => /permission/i.test(String(e && (e.code || e.message)))
-  ? "ویرایش و پاک کردن به قوانین جدید Firebase احتیاج دارد."
+  ? "این کار به قوانین جدید Firebase احتیاج دارد."
   : explain(e);
 
 $("mClose").addEventListener("click", closeMenu);
@@ -214,10 +287,17 @@ $("mCopy").addEventListener("click", () => {
 });
 $("mEdit").addEventListener("click", () => {
   closeMenu();
-  editing = picked; $("editing").hidden = false;
-  input.value = editing.m.text; input.focus();
+  stopEdit(); stopTyping();
+  editing = picked; input.value = editing.m.text;
+  bar("✏️ در حال ویرایش پیام");
 });
 $("editCancel").addEventListener("click", stopEdit);
+$("mReply").addEventListener("click", () => {
+  closeMenu();
+  if (editing) stopEdit();
+  replying = picked;
+  bar(`↩️ پاسخ به ${replying.m.from === myUid ? "خودت" : replying.c.name}: ${replying.m.text}`);
+});
 $("mDel").addEventListener("click", async () => {
   const { c, m } = picked;
   closeMenu();
@@ -324,9 +404,12 @@ $("form").addEventListener("submit", async e => {
     sending = false;
     return;
   }
-  input.value = ""; input.focus();
-  try { await post(c, text); }
+  const answer = replying;
+  const extra = answer ? { reply: { id: answer.m.id, from: answer.m.from } } : undefined;
+  input.value = ""; input.focus(); stopTyping(); stopEdit();
+  try { await post(c, text, extra); }
   catch (err) {
+    if (answer && current === c.name) { replying = answer; bar(`↩️ پاسخ به: ${answer.m.text}`); }
     console.error("dm send:", err);
     if (current === c.name) input.value = text;
     alert(explain(err));
