@@ -534,6 +534,41 @@ export function buildAssistantRules() {
   ].join("\n");
 }
 
+// ------------------------------------------------------------
+// اعلان‌های خود کاربر (فقط خواندن)
+// ------------------------------------------------------------
+
+export function needsNotifications(texts) {
+  return (texts || []).slice(-2).some(t =>
+    /(اعلان|نوتیف|اطلاعیه|پیام ?(جدید|دارم|داشتم|اومده|آمده|های من|هام)|کی (بهم |برام )?پیام|درخواست دوستی|دعوتم|دعوت نامه|دعوتنامه|notification)/.test(normalizeText(t)));
+}
+
+export function describeNotifications({ me, announce, requests, inbox, invites, local, failed }) {
+  const items = [];
+  const add = (at, text) => items.push({ at: Number(at) || 0, text });
+  const fill = t => String(t || "").replace(/\{name\}/g, me);
+  for (const a of Object.values(announce || {})) {
+    if (a && (a.to === "all" || a.to === me)) add(a.at, `اطلاعیه: ${cleanText(a.title, 80)} — ${cleanText(fill(a.body), 160)}`);
+  }
+  for (const [from, at] of Object.entries(requests || {})) add(at, `درخواست دوستی از ${cleanText(from, 30)}`);
+  for (const m of Object.values(inbox || {})) {
+    if (m && m.unread) add(m.at, `پیام خوانده‌نشده از ${cleanText(m.name, 30)} (آخرین پیام): ${cleanText(m.text, 160)}`);
+  }
+  for (const i of Object.values(invites || {})) {
+    if (i) add(i.at, `دعوت به اتاق بازی از ${cleanText(i.from, 30)}`);
+  }
+  for (const l of Array.isArray(local) ? local : []) {
+    if (l) add(l.at, `${cleanText(l.title, 80)} — ${cleanText(l.body, 160)}`);
+  }
+  items.sort((a, b) => b.at - a.at);
+  const when = at => at ? new Date(at).toLocaleString("fa-IR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  const lines = ["- اعلان‌های کاربر (تو فقط می‌توانی بخوانی؛ جواب دادن، پاک کردن یا قبول کردن از دست تو برنمی‌آید):"];
+  if (!items.length) lines.push("  · اعلانی پیدا نشد.");
+  items.slice(0, 15).forEach(i => lines.push(`  · ${when(i.at)} | ${i.text}`));
+  if (failed) lines.push("  · بخشی از اعلان‌ها خوانده نشد.");
+  return lines;
+}
+
 export function buildDomitoContext({ rules, games, dataLines, catalog }) {
   const parts = [rules, "بازی‌های دومیتو:\n" + games];
   const data = [...(dataLines || [])];

@@ -605,8 +605,8 @@
           ".read": "auth != null && (auth.uid === $a || auth.uid === $b)",
           "messages": {
             "$id": {
-              ".write": "auth != null && (auth.uid === $a || auth.uid === $b) && !data.exists()",
-              ".validate": "newData.hasChildren(['from','text','at']) && newData.child('from').val() === auth.uid && newData.child('text').isString() && newData.child('text').val().length <= 500"
+              ".write": "auth != null && (auth.uid === $a || auth.uid === $b) && (!data.exists() || (data.child('from').val() === auth.uid && (!newData.exists() || !data.child('gift').exists())))",
+              ".validate": "newData.hasChildren(['from','text','at']) && newData.child('from').val() === auth.uid && newData.child('text').isString() && newData.child('text').val().length <= 500 && (!data.exists() || (!newData.child('gift').exists() && newData.child('at').val() === data.child('at').val()))"
             }
           },
           "seen": {

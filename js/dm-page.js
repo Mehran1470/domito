@@ -1,7 +1,7 @@
 // گفتگوهای دوستان در یک صفحه: لیست (chat.html) و خود گفتگو (chat.html?user=نام).
 // پیام‌ها در Firebase: dms/{uid کوچک‌تر}/{uid بزرگ‌تر}
 import {
-  db, ref, onValue, set, get, push, update, waitForUser, getSavedName, currentUid, profileRef,
+  db, ref, onValue, set, get, push, update, remove, waitForUser, getSavedName, currentUid, profileRef,
   getFriendStatus, listenFriends, createRoom, getSavedRoom, joinRoomByCode, inviteFriendToRoom,
   getLiveInfo, takeGiftCharge, refundGiftCharge, claimChargeGift, GIFT_OPTIONS, GIFT_MAX
 } from "./app.js";
@@ -14,12 +14,14 @@ const chats = new Map(); // نام دوست ← {uid, msgs, mySeen, hisSeen, rea
 let user, me, myUid, friends = null, claimed = {};
 let current = new URLSearchParams(location.search).get("user") || "";
 let shown = null; // گفتگویی که الان روی صفحه کشیده شده
+let drawn = ""; // اثر انگشت چیزی که کشیده شده، تا بی‌دلیل دوباره ساخته نشود
+let picked = null, editing = null; // پیامی که منویش باز است / در حال ویرایش است
 
 function info(text) {
   const d = document.createElement("div");
   d.id = "info"; d.textContent = text;
   list.replaceChildren(d);
-  shown = null;
+  shown = null; drawn = "";
 }
 const explain = e => /permission/i.test(String(e && (e.code || e.message)))
   ? "دسترسی داده نشد. قوانین چت (dms و dmInbox) باید در Firebase اضافه شده باشند."
@@ -39,7 +41,16 @@ async function watch(name) {
   if (chats.has(name)) return;
   const c = { name, uid: null, msgs: [], mySeen: 0, hisSeen: 0, ready: false, error: "", off: null, marked: 0 };
   chats.set(name, c);
-  const fail = text => { c.error = text; c.ready = true; render(); };
+  // خطای گذرا (قطعی اینترنت و مانند آن): چند ثانیه بعد دوباره وصل می‌شویم
+  const fail = (text, e) => {
+    c.error = text; c.ready = true; render();
+    if (/permission/i.test(String(e && (e.code || e.message)))) return;
+    setTimeout(() => {
+      if (chats.get(name) !== c) return;
+      if (c.off) c.off();
+      chats.delete(name); watch(name); render();
+    }, 5000);
+  };
   try {
     c.uid = (await get(profileRef(name, "ownerUid"))).val();
     if (!c.uid) return fail("حساب این دوست برای چت آماده نیست؛ باید یک بار وارد دومیتو شود.");
@@ -52,8 +63,8 @@ async function watch(name) {
       c.hisSeen = Number((v.seen || {})[c.uid]) || 0;
       c.ready = true;
       render();
-    }, e => fail(explain(e)));
-  } catch (e) { console.error("dm watch:", e); fail(explain(e)); }
+    }, e => fail(explain(e), e));
+  } catch (e) { console.error("dm watch:", e); fail(explain(e), e); }
 }
 
 // وقتی گفتگو جلوی چشم است، پیام‌های دوست «دیده‌شده» می‌شوند
@@ -102,7 +113,7 @@ function renderList() {
     return a;
   }));
   list.scrollTop = y;
-  shown = null;
+  shown = null; drawn = "";
 }
 
 function renderChat() {
@@ -111,11 +122,14 @@ function renderChat() {
   if (c.error) return info(c.error);
   markSeen(c);
   if (!c.msgs.length) return info("هنوز پیامی نیست؛ اولین پیام رو تو بفرست 👋");
+  // تغییرهای بی‌ربط (مثلاً آنلاین شدن یک دوست) نباید پیام‌ها را از نو بسازند
+  const print = JSON.stringify([current, c.hisSeen, c.msgs, claimed]);
+  if (shown === current && print === drawn) return;
   const near = shown !== current || list.scrollHeight - list.scrollTop - list.clientHeight < 140;
   const y = list.scrollTop;
   list.replaceChildren(...c.msgs.map(m => bubble(c, m)));
   list.scrollTop = near ? list.scrollHeight : y;
-  shown = current;
+  shown = current; drawn = print;
 }
 
 function bubble(c, m) {
@@ -142,7 +156,9 @@ function bubble(c, m) {
     });
     box.append(b);
   }
-  box.append(el("small", "", when(m.at) + (mine ? (c.hisSeen >= m.at ? " ✓✓" : " ✓") : "")));
+  box.classList.add("tap");
+  box.addEventListener("click", e => { if (!e.target.closest("button")) openMenu(c, m); });
+  box.append(el("small", "", when(m.at) + (m.edited ? " • ویرایش‌شده" : "") + (mine ? (c.hisSeen >= m.at ? " ✓✓" : " ✓") : "")));
   return box;
 }
 
@@ -152,7 +168,7 @@ function go(name) {
   show(name);
 }
 async function show(name) {
-  current = name; shown = null; input.value = ""; $("sheet").hidden = true;
+  current = name; shown = null; stopEdit(); closeMenu(); input.value = ""; $("sheet").hidden = true;
   render();
   if (!name || chats.has(name)) return;
   // گفتگویی که با لینک باز شده و هنوز در لیست دوستان نیامده
@@ -163,6 +179,63 @@ async function show(name) {
     }
     watch(name);
   } catch (e) { console.error("dm open:", e); if (current === name) info(explain(e)); }
+}
+
+// ---------- ویرایش، کپی و پاک کردن ----------
+function openMenu(c, m) {
+  const mine = m.from === myUid;
+  picked = { c, m };
+  $("mEdit").hidden = !mine || !!m.gift || !!m.room;
+  $("mDel").hidden = !mine || !!m.gift; // پیام هدیه پاک نمی‌شود تا شارژ گم نشود
+  $("menu").hidden = false;
+}
+const closeMenu = () => { $("menu").hidden = true; };
+function stopEdit() {
+  if (editing) input.value = "";
+  editing = null; $("editing").hidden = true;
+}
+const msgRef = (c, m) => ref(db, `${dmPath(myUid, c.uid)}/messages/${m.id}`);
+// اگر همان پیام هنوز در صندوق خبر دوست است، متن آنجا هم عوض می‌شود
+async function syncInbox(c, m, text) {
+  try {
+    const s = await get(ref(db, `dmInbox/${c.uid}/${myUid}`));
+    if (s.exists() && s.val().at === m.at) await update(ref(db, `dmInbox/${c.uid}/${myUid}`), { text: text.slice(0, 160) });
+  } catch (e) { console.warn("dm inbox sync:", e); }
+}
+const changeError = e => /permission/i.test(String(e && (e.code || e.message)))
+  ? "ویرایش و پاک کردن به قوانین جدید Firebase احتیاج دارد."
+  : explain(e);
+
+$("mClose").addEventListener("click", closeMenu);
+$("menu").addEventListener("click", e => { if (e.target === $("menu")) closeMenu(); });
+$("mCopy").addEventListener("click", () => {
+  closeMenu();
+  navigator.clipboard.writeText(picked.m.text).catch(() => alert("کپی نشد."));
+});
+$("mEdit").addEventListener("click", () => {
+  closeMenu();
+  editing = picked; $("editing").hidden = false;
+  input.value = editing.m.text; input.focus();
+});
+$("editCancel").addEventListener("click", stopEdit);
+$("mDel").addEventListener("click", async () => {
+  const { c, m } = picked;
+  closeMenu();
+  if (!confirm("این پیام برای هر دو نفر پاک شود؟")) return;
+  try {
+    await remove(msgRef(c, m));
+    if (editing && editing.m.id === m.id) stopEdit();
+    syncInbox(c, m, "پیام پاک شد");
+  } catch (e) { console.error("dm delete:", e); alert(changeError(e)); }
+});
+
+async function saveEdit(text) {
+  const { c, m } = editing;
+  if (text !== m.text) {
+    await update(msgRef(c, m), { text, edited: true });
+    syncInbox(c, m, text);
+  }
+  stopEdit();
 }
 
 // ---------- فرستادن ----------
@@ -244,7 +317,14 @@ $("form").addEventListener("submit", async e => {
   e.preventDefault();
   const c = ready(), text = input.value.trim().slice(0, 500);
   if (!c || !text || sending) return;
-  sending = true; input.value = ""; input.focus();
+  sending = true;
+  if (editing) {
+    try { await saveEdit(text); }
+    catch (err) { console.error("dm edit:", err); alert(changeError(err)); }
+    sending = false;
+    return;
+  }
+  input.value = ""; input.focus();
   try { await post(c, text); }
   catch (err) {
     console.error("dm send:", err);
@@ -256,6 +336,25 @@ $("form").addEventListener("submit", async e => {
 input.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); $("form").requestSubmit(); }
 });
+
+// قد صفحه همیشه به اندازهٔ قسمت دیده‌شدهٔ گوشی است (با کیبورد باز هم)، تا کادر پیام و عنوان بیرون نروند
+function fit() {
+  const vv = window.visualViewport;
+  const h = Math.min(window.innerHeight || 1e9, vv ? vv.height : 1e9);
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 140;
+  const root = document.documentElement.style;
+  if (h > 0 && h < 1e9) root.setProperty("--app-h", Math.round(h) + "px");
+  root.setProperty("--app-top", Math.round(vv ? vv.offsetTop : 0) + "px");
+  if (current && atEnd) list.scrollTop = list.scrollHeight;
+}
+fit();
+addEventListener("resize", fit);
+addEventListener("orientationchange", () => setTimeout(fit, 250));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", fit);
+  window.visualViewport.addEventListener("scroll", fit);
+}
+input.addEventListener("focus", () => setTimeout(fit, 300));
 
 async function start() {
   user = await waitForUser();

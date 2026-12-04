@@ -762,17 +762,19 @@ import {
  getMyAccess, getUserAccess, setUserAccess, resetUserAccess, createRoom,
  GAMES, getPublicProfile, getFriendNames, buyItem,
  readShop, SHOP_CATEGORIES, ITEM_BY_ID, itemsOf,
- getLiveInfo, buyLiveCharge
+ getLiveInfo, buyLiveCharge,
+ db, ref, get, profileRef
 } from "./js/app.js";
 import {
  cleanText, describeAdmin, matchFriendNames, isMutualFriend, describeFriend, describeSelf,
  buildCatalogText, needsCatalog, needsSelfInfo, asksAboutFriends,
+ needsNotifications, describeNotifications,
  asksAccessChange, detectIntent, intentFallback, intentHint, extractActions, fallbackTextFor, buildGameGuide, buildAssistantRules, buildDomitoContext
 } from "./js/assistant-tools.js";
 import {
  readAccess, assistantGate, describeAccess, describeChange, parseAdminCommand
 } from "./js/access-control.js";
-import { detectImageRequest, saveImage, loadImage } from "./js/ai-image.js";
+import { detectImageRequest, saveImage, loadImage, deleteImage } from "./js/ai-image.js";
 
 // ======================================
 // ارتفاع واقعی ناحیه‌ی قابل‌دیدن (برای مرورگرهایی که 100dvh را درست حساب نمی‌کنند)
@@ -1532,6 +1534,25 @@ async function loadFriendNames(){
  return friendNamesCache.names;
 }
 
+// اعلان‌های کاربر فقط خوانده می‌شوند (چیزی «خوانده‌شده» یا پاک نمی‌شود)، آن هم وقتی خودش درباره‌شان بپرسد.
+async function readNotifications(){
+ const val = r => withTimeout(get(r), CONTEXT_WAIT).then(s => s.val() || {});
+ let local = [];
+ try{ local = JSON.parse(localStorage.getItem("domito_notif_local_" + encodeURIComponent(userName))) || []; }catch(e){ /* حافظه‌ی گوشی در دسترس نیست */ }
+ const [announce, requests, inbox, invites] = await Promise.allSettled([
+  val(ref(db, "announcements")),
+  val(profileRef(userName, "friendRequests")),
+  val(ref(db, "dmInbox/" + currentUid())),
+  val(profileRef(userName, "invites"))
+ ]);
+ const ok = r => r.status === "fulfilled" ? r.value : {};
+ return describeNotifications({
+  me:userName, local,
+  announce:ok(announce), requests:ok(requests), inbox:ok(inbox), invites:ok(invites),
+  failed:[announce, requests, inbox, invites].some(r => r.status !== "fulfilled")
+ });
+}
+
 function lastAssistantShowedShop(){
  for(let i = conv.messages.length - 1; i >= 0; i--){
   if(conv.messages[i].role === "assistant") return Array.isArray(conv.messages[i].shop);
@@ -1570,6 +1591,11 @@ async function buildTurnContext(){
    const me = await refreshMyProfile();
    dataLines.push(describeSelf(userName, me));
    if(wantsCatalog) catalog = buildCatalogText(me);
+  }
+
+  if(needsNotifications(userTexts)){
+   try{ dataLines.push(...await readNotifications()); }
+   catch(e){ console.warn("notifications:", e); dataLines.push("- خواندن اعلان‌ها ممکن نشد."); }
   }
 
   const names = await loadFriendNames();
@@ -2978,8 +3004,23 @@ async function openGallery(){
    const back = document.createElement("button");
    back.type = "button"; back.textContent = "↩️ برگشت به گالری";
    back.onclick = () => { view.hidden = true; };
+   const del = document.createElement("button");
+   del.type = "button"; del.textContent = "🗑 پاک کردن عکس";
+   del.onclick = async () => {
+    if(!confirm("این عکس برای همیشه از گوشی پاک شود؟")) return;
+    del.disabled = true;
+    try{
+     await deleteImage(g.id);
+    }catch(e){ console.warn("delete image:", e); del.disabled = false; toast("پاک نشد؛ دوباره امتحان کن."); return; }
+    // همان عکس داخل گفتگوی باز هم برداشته می‌شود
+    document.querySelectorAll(".genimg img").forEach(i => {
+     if(i.src === url) i.parentNode.innerHTML = "<p>این عکس پاک شده.</p>";
+    });
+    toast("عکس پاک شد.");
+    openGallery();
+   };
    const bar = imageButtons(g.id, url);
-   bar.appendChild(back);
+   bar.append(del, back);
    view.replaceChildren(big, bar);
    view.hidden = false;
   };

@@ -59,3 +59,14 @@ export async function loadImage(id){
     });
   }catch(e){ return null; }
 }
+
+export async function deleteImage(id){
+  const db = await openDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction("img", "readwrite");
+    tx.objectStore("img").delete(id);
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+  memory.delete(id);
+}
