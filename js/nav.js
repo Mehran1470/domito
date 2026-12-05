@@ -98,6 +98,15 @@
     }, 350);
   }
 
+  // لپتاپ: چرخ موس ردیف‌های افقی را جابه‌جا می‌کند
+  document.addEventListener("wheel", (e) => {
+    const row = e.target.closest && e.target.closest(".pv-trend,.game-scroll");
+    if (!row || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const before = row.scrollLeft;
+    row.scrollLeft -= e.deltaY; // صفحه راست‌به‌چپ است
+    if (row.scrollLeft !== before) e.preventDefault();
+  }, { passive: false });
+
   // وقتی صفحهٔ ورود/ثبت‌نام باز است نوار پایین نشان داده نشود
   const auth = document.getElementById("authCard");
   if (auth) {

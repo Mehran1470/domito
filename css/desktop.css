@@ -1,0 +1,76 @@
+/* دومیتو روی لپتاپ — فقط با <link media="(min-width:1000px) and (pointer:fine)"> بار می‌شود، پس گوشی تغییری نمی‌کند */
+
+::-webkit-scrollbar{width:10px; height:8px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18); border-radius:10px}
+::-webkit-scrollbar-track{background:transparent}
+:focus-visible{outline:2px solid #ffd166; outline-offset:2px}
+
+/* ---- منو: ستون کناری سمت راست ---- */
+#dnNav{
+  left:auto; right:16px; top:50%; bottom:auto; margin:0; translate:0 -50%;
+  width:92px; height:auto; max-height:calc(100vh - 32px);
+  flex-direction:column; justify-content:center; gap:20px; padding:22px 0; border-radius:30px;
+}
+#dnNav a{width:76px}
+#dnNav a.mid{width:60px; height:60px; margin:0}
+#dnNav a:not(.mid):hover{color:#fff}
+#dnNav a.mid:hover{filter:brightness(1.12)}
+#dnNav.dn-tucked{transform:none; visibility:visible}
+#navPeek{display:none!important}
+body:has(#dnNav){padding-right:124px!important; padding-left:24px!important; padding-bottom:40px!important}
+body:has(#dnNav) .chat-toggle{bottom:20px}
+body:has(#dnNav) .chat-panel{bottom:84px}
+
+/* ---- صفحهٔ اصلی ---- */
+body.pvhome .wrap{max-width:1180px; padding-top:28px}
+body.pvhome #authCard, body.pvhome .brand{width:100%; max-width:440px; margin-inline:auto}
+#homeContent{grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:18px; align-content:start}
+#homeContent[style*="block"]{display:grid!important}
+#homeContent > *{grid-column:1 / -1; min-width:0}
+#homeContent > .pv-hero{grid-column:1; height:300px}
+/* دو ویجت زیر هم، کنار کارت اصلی */
+#homeContent > .wstack{grid-column:2; grid-row:2; height:300px; margin:0; display:flex; flex-direction:column; gap:14px; touch-action:auto}
+.wstack .wcard{position:relative; flex:1; height:auto; transform:none!important; opacity:1!important; filter:none; pointer-events:auto; padding:20px}
+.wstack .wdots{display:none}
+.pv-chips{flex-wrap:wrap; margin-top:20px}
+.pv-trend{margin:0; padding:0 0 10px}
+.pv-grid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:16px}
+.pv-gcard .art{height:130px}
+.pv-gcard,.pv-tcard,.vrow,.pv-shop{transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease}
+.pv-gcard:hover,.pv-tcard:hover,.pv-shop:hover{transform:translateY(-4px); border-color:rgba(255,255,255,.35); box-shadow:0 18px 34px -18px rgba(124,92,255,.8)}
+.vrow:hover{border-color:rgba(255,255,255,.3)}
+button:not(:disabled):hover,.btn:hover{filter:brightness(1.1)}
+
+/* ---- لابی، دوستان، پروفایل ---- */
+body.pg .wrap{max-width:1040px}
+body.pg .wrap:has(.ring-card){display:grid; grid-template-columns:360px minmax(0,1fr); grid-template-rows:auto auto auto auto auto 1fr; column-gap:24px; align-content:start}
+.wrap:has(.ring-card) > *{grid-column:1}
+.wrap:has(.ring-card) > .pg-head{grid-column:1 / -1}
+.wrap:has(.ring-card) > .sec-title:has(+ #gameOptions){grid-column:2; grid-row:2; margin-top:0}
+.wrap:has(.ring-card) > #gameOptions{grid-column:2; grid-row:3 / span 4; display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); align-content:start}
+#onList,#offList,#requestList,#requestList2{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px}
+#tab-add .add-box{max-width:520px; margin-inline:auto}
+#profileContent > *{margin-right:404px}
+#profileContent > .p-hero, #profileContent > .p-stats, #profileContent > #addFriendWrap{float:right; clear:right; width:380px; margin-right:0}
+#profileContent > #pwBtn, #profileContent > #logoutBtn{width:380px; margin-right:0}
+#profileContent{display:flow-root}
+#perGameBoard{display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); column-gap:10px}
+.badges{flex-wrap:wrap}
+
+/* ---- فروشگاه و کیف‌پول ---- */
+body.pg .shop-wrap{max-width:1040px}
+body.pg .shop-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+#walletContent{columns:2; column-gap:18px; width:100%}
+#walletContent > *{break-inside:avoid}
+body:has(#walletContent) .wrap{max-width:960px}
+
+/* ---- چت ---- */
+body:has(> #list) > header{padding-inline:max(14px,calc(50% - 440px))}
+body:has(> #list) > #list{padding-inline:max(12px,calc(50% - 440px))}
+body:has(> #list) > form, body:has(> #list) > #editing, body:has(> #list) > #typing{width:100%; max-width:904px; margin-inline:auto}
+#list .m{max-width:min(70%,560px)}
+#sheet,#menu{justify-content:center}
+#sheet>div,#menu>div{max-width:520px}
+
+/* ---- دستیار ---- */
+body:has(#navPeek){right:108px; padding:0!important}

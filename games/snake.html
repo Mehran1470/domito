@@ -382,6 +382,13 @@ canvas{
     font-size:22px;
   }
 }
+
+/* لپتاپ: با کیبورد بازی می‌شود، دکمه‌های جهت پنهان و زمین بازی به اندازهٔ ارتفاع صفحه */
+@media (min-width:1000px) and (pointer:fine){
+  .dpad{display:none!important}
+  .brand-mark{display:none}
+  .snake-wrap{width:min(100%,400px,calc(100vh - 340px))}
+}
 </style>
 </head>
 
