@@ -311,6 +311,7 @@
 </div>
 
 <script type="module">
+import { isPresenceOnline } from "./js/assistant-tools.js";
 
 import {
   getSavedName,
@@ -754,7 +755,7 @@ waitForUser().then(async (user) => {
 
     const presenceText = document.getElementById("presenceText");
 
-    if (presence.online) {
+    if (isPresenceOnline(presence)) {
       presenceText.className = "profile-presence presence-online";
       presenceText.textContent = "🟢 اکنون آنلاین است";
       return;

@@ -438,7 +438,9 @@ export async function setPresence(
   const startConnection =
     async connected => {
 
+      // بعد از قطع شدن اینترنت، سرور ما را آفلاین کرده؛ با وصل شدن دوباره باید از نو ثبت شویم
       if (!connected) {
+        started = false;
         return;
       }
 
