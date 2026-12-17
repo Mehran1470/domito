@@ -22,8 +22,8 @@
   };
 
   if (inGame && !/(minecraft|astra)\.html$/.test(path)) {
-    // در cod و minecraft کلید F کار دیگری دارد
-    const free = !/(cod|minecraft)\.html$/.test(path);
+    // در cod و minecraft و skywing کلید F کار دیگری دارد (شلیک)
+    const free = !/(cod|minecraft|skywing)\.html$/.test(path);
     const b = button(free ? "⛶ تمام‌صفحه (F)" : "⛶ تمام‌صفحه", "position:fixed;left:10px;bottom:10px;z-index:99998;width:auto;height:auto;padding:7px 12px;border-radius:12px;opacity:.6;");
     b.tabIndex = -1;
     b.addEventListener("click", (e) => { e.stopPropagation(); b.blur(); toggleFull(); });
